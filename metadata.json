@@ -1,0 +1,7 @@
+{
+  "name": "River Radar",
+  "description": "Informação que antecipa oportunidades — Plataforma inteligente de descoberta, verificação e organização de oportunidades académicas e tecnológicas em Angola, África e no mundo.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
