@@ -1,0 +1,177 @@
+import type { Auth, User, UserCredential } from 'firebase/auth';
+
+const FIREBASE_SESSION_HINT_KEY = 'rr_firebase_session_v1';
+
+// In-memory opaque session token fallback when running inside cross-site preview iframes
+let memorySessionToken: string | null = null;
+let authInstance: Auth | null = null;
+let authInitPromise: Promise<Auth> | null = null;
+const authListeners = new Set<(user: User | null) => void>();
+
+export function hasFirebaseSessionHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(FIREBASE_SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setFirebaseSessionHint(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (active) {
+      localStorage.setItem(FIREBASE_SESSION_HINT_KEY, '1');
+    } else {
+      localStorage.removeItem(FIREBASE_SESSION_HINT_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function ensureFirebaseAuth(): Promise<Auth> {
+  if (authInstance) return authInstance;
+  if (!authInitPromise) {
+    authInitPromise = (async () => {
+      const [{ initializeApp, getApps, getApp }, { getAuth, onAuthStateChanged }, configModule] =
+        await Promise.all([
+          import('firebase/app'),
+          import('firebase/auth'),
+          import('../../firebase-applet-config.json'),
+        ]);
+      const firebaseConfig = configModule.default;
+      const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      authInstance = auth;
+      onAuthStateChanged(auth, (user) => {
+        setFirebaseSessionHint(Boolean(user));
+        for (const listener of authListeners) {
+          listener(user);
+        }
+      });
+      return auth;
+    })();
+  }
+  return authInitPromise;
+}
+
+export function subscribeFirebaseAuthState(listener: (user: User | null) => void): () => void {
+  authListeners.add(listener);
+
+  if (authInstance) {
+    void authInstance.authStateReady().then(() => {
+      if (authListeners.has(listener) && authInstance) {
+        listener(authInstance.currentUser);
+      }
+    });
+  } else if (hasFirebaseSessionHint()) {
+    void ensureFirebaseAuth();
+  } else {
+    queueMicrotask(() => {
+      if (authListeners.has(listener) && !authInstance) {
+        listener(null);
+      }
+    });
+  }
+
+  return () => {
+    authListeners.delete(listener);
+  };
+}
+
+export async function signInWithGoogle(): Promise<UserCredential> {
+  setFirebaseSessionHint(true);
+  const [auth, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+    ensureFirebaseAuth(),
+    import('firebase/auth'),
+  ]);
+  const provider = new GoogleAuthProvider();
+  return signInWithPopup(auth, provider);
+}
+
+export function setInMemorySessionToken(token: string | null) {
+  memorySessionToken = token;
+}
+
+export function getInMemorySessionToken(): string | null {
+  return memorySessionToken;
+}
+
+export async function getActiveAuthToken(skipInitIfNoHint = false): Promise<string | null> {
+  if (authInstance) {
+    await authInstance.authStateReady();
+    if (authInstance.currentUser) {
+      return authInstance.currentUser.getIdToken();
+    }
+  } else if (!skipInitIfNoHint && hasFirebaseSessionHint()) {
+    const auth = await ensureFirebaseAuth();
+    await auth.authStateReady();
+    if (auth.currentUser) {
+      return auth.currentUser.getIdToken();
+    }
+  }
+  return memorySessionToken;
+}
+
+export async function logOut(): Promise<void> {
+  const hadFirebase = Boolean(authInstance) || hasFirebaseSessionHint();
+  memorySessionToken = null;
+  setFirebaseSessionHint(false);
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'RiverRadar' },
+    });
+  } catch {
+    // Best-effort server session revocation
+  }
+  if (hadFirebase) {
+    try {
+      const [auth, { signOut }] = await Promise.all([
+        ensureFirebaseAuth(),
+        import('firebase/auth'),
+      ]);
+      await signOut(auth);
+    } catch {
+      // Ignore Firebase sign-out cleanup errors
+    }
+  }
+}
+
+export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const token = await getActiveAuthToken(false);
+  const headers = new Headers(init.headers);
+  headers.set('X-Requested-With', 'RiverRadar');
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  return fetch(input, { ...init, headers, credentials: 'include' });
+}
+
+export async function optionalAuthFetch(
+  input: string,
+  init: RequestInit = {},
+  skipAuthWait = false,
+): Promise<Response> {
+  const token = await getActiveAuthToken(skipAuthWait);
+  const headers = new Headers(init.headers);
+  headers.set('X-Requested-With', 'RiverRadar');
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  return fetch(input, { ...init, headers, credentials: 'include' });
+}
