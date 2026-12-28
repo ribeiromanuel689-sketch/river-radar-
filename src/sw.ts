@@ -72,8 +72,8 @@ declare global {
 }
 
 const sw = globalThis as unknown as SwGlobalScope;
-const PRECACHE_NAME = 'river-radar-precache-v4';
-const RUNTIME_NAME = 'river-radar-runtime-v4';
+const PRECACHE_NAME = 'river-radar-precache-v6';
+const RUNTIME_NAME = 'river-radar-runtime-v6';
 
 // Replaced automatically by vite-plugin-pwa injectManifest at build time
 const WB_MANIFEST = self.__WB_MANIFEST ?? [];
@@ -208,7 +208,7 @@ sw.addEventListener('push', (rawEvent) => {
     sw.registration.showNotification(payload.title || 'River Radar', {
       body: payload.body || 'Nova oportunidade ou informação importante.',
       icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
+      badge: '/notification-badge.png',
       ...(richImage ? { image: richImage } : {}),
       tag: payload.tag || 'river-radar-alert',
       data: {

@@ -225,7 +225,7 @@ export async function sendPushNotificationPayload(
         category: payload.category ?? '',
         opportunityId: payload.opportunityId ?? null,
         icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        badge: '/notification-badge.png',
       }),
       { TTL: 60 * 60 * 12 },
     );

@@ -173,7 +173,7 @@ export async function showLocalSystemNotification(payload: {
       const notifOptions: NotificationOptions & { image?: string } = {
         body: payload.body,
         icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        badge: '/notification-badge.png',
         tag: payload.tag || 'river-radar-alert',
         data: {
           url: payload.url || '/',
@@ -186,11 +186,27 @@ export async function showLocalSystemNotification(payload: {
       await registration.showNotification(payload.title, notifOptions);
       return true;
     }
-    new Notification(payload.title, {
+    const notif = new Notification(payload.title, {
       body: payload.body,
       icon: '/pwa-192x192.png',
       tag: payload.tag || 'river-radar-alert',
     });
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // Ignore focus restriction
+      }
+      notif.close();
+      window.dispatchEvent(
+        new CustomEvent('rr:notification-click', {
+          detail: {
+            url: payload.url || '/',
+            opportunityId: payload.opportunityId ?? null,
+          },
+        }),
+      );
+    };
     return true;
   } catch {
     return false;

@@ -781,9 +781,53 @@ export default function App() {
     hasMoreOpps,
   ]);
 
+  const buildFallbackOpportunityFromNotification = useCallback(
+    (notif: NotificationItem): Opportunity => ({
+      id: notif.opportunityId ?? -Math.abs(notif.id),
+      itemType: notif.itemType ?? 'important_info',
+      language: 'pt',
+      title: notif.opportunityTitle || notif.title,
+      slug: `notif-${notif.id}`,
+      description: notif.opportunitySummary || notif.message,
+      institution: notif.institution || 'River Radar',
+      category:
+        notif.category ||
+        (notif.itemType === 'important_info' ? 'Informação Importante' : 'Notificação'),
+      scope: notif.scope || 'Angola',
+      location: 'Angola',
+      latitude: null,
+      longitude: null,
+      modality: notif.modality || 'Online',
+      experienceLevel: 'Todos os níveis',
+      requirements: [],
+      benefits: [],
+      interests: [],
+      deadline: notif.deadline || 'Sem prazo',
+      publishedAt: notif.createdAt,
+      lastVerifiedAt: notif.createdAt,
+      status: 'active',
+      verificationStatus: notif.verificationStatus || 'Confirmada',
+      sourceId: null,
+      sourceUrl: notif.sourceUrl || '',
+      sourceChannel: 'Notificação River Radar',
+      contentHash: `notif-${notif.id}`,
+      imageUrl: notif.imageUrl ?? null,
+      imageOrigin: null,
+      imageRights: null,
+      featured: false,
+      createdAt: notif.createdAt,
+    }),
+    [],
+  );
+
   const handleOpenOpportunityById = useCallback(
-    async (targetId: number) => {
-      if (!Number.isFinite(targetId) || targetId <= 0) return;
+    async (targetId: number, fallbackNotif?: NotificationItem) => {
+      if (!Number.isFinite(targetId) || targetId <= 0) {
+        if (fallbackNotif) {
+          setSelectedOpportunity(buildFallbackOpportunityFromNotification(fallbackNotif));
+        }
+        return;
+      }
       const existing = opportunities.find((o) => o.id === targetId);
       if (existing) {
         setSelectedOpportunity(existing);
@@ -797,13 +841,44 @@ export default function App() {
           if (fetched) {
             setOpportunities((prev) => mergeById(prev, [fetched]));
             setSelectedOpportunity(fetched);
+            return;
           }
         }
       } catch {
-        // Ignore transient deep-link fetch failure
+        // Fallback below if notification metadata is available
+      }
+      if (fallbackNotif) {
+        setSelectedOpportunity(buildFallbackOpportunityFromNotification(fallbackNotif));
+      } else {
+        showToast('Esta publicação já não está disponível.');
       }
     },
-    [opportunities],
+    [buildFallbackOpportunityFromNotification, opportunities, showToast],
+  );
+
+  const handleOpenNotification = useCallback(
+    (notif: NotificationItem) => {
+      if (notif.opportunityId) {
+        void handleOpenOpportunityById(notif.opportunityId, notif);
+        return;
+      }
+      if (notif.type === 'live_session') {
+        setHubInitialTab('encontro');
+        setHubLiveSessionId(null);
+        setView('hub');
+        pushViewHistory({ rrView: 'hub', rrHubTab: 'encontro' }, 'push');
+        return;
+      }
+      if (notif.type === 'submission_update') {
+        setHubInitialTab('disponibilizar');
+        setHubLiveSessionId(null);
+        setView('hub');
+        pushViewHistory({ rrView: 'hub', rrHubTab: 'disponibilizar' }, 'push');
+        return;
+      }
+      setSelectedOpportunity(buildFallbackOpportunityFromNotification(notif));
+    },
+    [buildFallbackOpportunityFromNotification, handleOpenOpportunityById],
   );
 
   // Web Share Target intake (?share-target=1&title=...&text=...&url=...)
@@ -862,18 +937,13 @@ export default function App() {
     deepLinkHandledRef.current = true;
   }, [handleOpenOpportunityById]);
 
-  // Listen for Service Worker notification clicks while app is already open
+  // Listen for Service Worker & fallback Notification clicks while app is already open
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
-    const onSwMessage = (event: MessageEvent) => {
-      const data = event.data as {
-        type?: string;
-        opportunityId?: number | string | null;
-        liveSessionId?: number | string | null;
-        url?: string;
-      } | null;
-      if (!data || data.type !== 'RR_NOTIFICATION_CLICK') return;
-
+    const handleNotificationTarget = (data: {
+      opportunityId?: number | string | null;
+      liveSessionId?: number | string | null;
+      url?: string;
+    }) => {
       const oppId = data.opportunityId ? Number(data.opportunityId) : null;
       const liveId = data.liveSessionId ? Number(data.liveSessionId) : null;
 
@@ -908,8 +978,37 @@ export default function App() {
         }
       }
     };
-    navigator.serviceWorker.addEventListener('message', onSwMessage);
-    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        opportunityId?: number | string | null;
+        liveSessionId?: number | string | null;
+        url?: string;
+      } | null;
+      if (!data || data.type !== 'RR_NOTIFICATION_CLICK') return;
+      handleNotificationTarget(data);
+    };
+
+    const onLocalNotifClick = (event: Event) => {
+      const custom = event as CustomEvent<{
+        opportunityId?: number | string | null;
+        liveSessionId?: number | string | null;
+        url?: string;
+      }>;
+      if (custom.detail) handleNotificationTarget(custom.detail);
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    window.addEventListener('rr:notification-click', onLocalNotifClick);
+    return () => {
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+      window.removeEventListener('rr:notification-click', onLocalNotifClick);
+    };
   }, [handleOpenOpportunityById]);
 
   // If server is still collecting initial opportunities on first boot, poll once after 3s
@@ -999,12 +1098,33 @@ export default function App() {
     } catch (err: unknown) {
       console.error('Sign-in failed:', err);
       const code = (err as { code?: string } | null)?.code;
-      if (code === 'auth/popup-blocked') {
+      const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code === 'auth/unauthorized-domain') {
+        setErrorMsg(
+          `O domínio "${hostname}" ainda não está autorizado no Firebase Authentication. Adicione-o em Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+      } else if (code === 'auth/popup-blocked') {
         setErrorMsg(
           'A janela de autenticação foi bloqueada pelo navegador. Permita pop-ups para concluir o acesso.',
         );
       } else if (code === 'auth/popup-closed-by-user') {
         setErrorMsg('A autenticação foi cancelada antes de ser concluída. Tente novamente.');
+      } else if (code === 'auth/cancelled-popup-request') {
+        setErrorMsg('Já existe uma janela de autenticação aberta. Aguarde um instante e tente novamente.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setErrorMsg(
+          'O início de sessão com Google não está ativado no Firebase. Ative-o em Authentication → Sign-in method.',
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg(
+          'Sem ligação aos serviços Google. Verifique a ligação à internet e tente novamente.',
+        );
+      } else if (code === 'auth/invalid-api-key' || code === 'auth/configuration-not-found') {
+        setErrorMsg('A configuração do Firebase não está disponível ou está inválida neste ambiente.');
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        setErrorMsg('Este e-mail já está associado a outro método de acesso.');
+      } else if (code) {
+        setErrorMsg(`Não foi possível concluir a autenticação com Google (${code}).`);
       } else {
         setErrorMsg('Não foi possível concluir a autenticação com Google neste momento.');
       }
@@ -1027,9 +1147,35 @@ export default function App() {
         },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      let data: { error?: string; message?: string; sessionToken?: string } | null = null;
+      if (contentType.includes('application/json')) {
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+      }
       if (!res.ok) {
-        setErrorMsg(data.error || 'Não foi possível concluir a autenticação.');
+        if (data?.error) {
+          setErrorMsg(data.error);
+        } else if (res.status === 404 || res.status === 405) {
+          setErrorMsg(
+            'O servidor de autenticação (/api/auth) não foi encontrado neste domínio. Publique a app no Render como Web Service (Node.js), não como Static Site.',
+          );
+        } else if (res.status >= 500) {
+          setErrorMsg(
+            'O servidor de autenticação está indisponível. Verifique a variável DATABASE_URL e os logs no painel do Render.',
+          );
+        } else {
+          setErrorMsg(`Não foi possível concluir a autenticação (HTTP ${res.status}).`);
+        }
+        return;
+      }
+      if (!data) {
+        setErrorMsg(
+          'O servidor devolveu uma resposta inválida ao autenticar. Confirme se o backend está ativo como Web Service.',
+        );
         return;
       }
       if (data.sessionToken) {
@@ -1044,7 +1190,7 @@ export default function App() {
         setErrorMsg(data.message);
       }
     } catch {
-      setErrorMsg('Erro de ligação ao autenticar. Tente novamente.');
+      setErrorMsg('Erro de ligação ao autenticar. Verifique a sua internet e se o servidor está ativo.');
     } finally {
       setSigningIn(false);
     }
@@ -2462,6 +2608,7 @@ export default function App() {
               onHideNotification={handleHideNotification}
               onToggleSave={handleToggleSave}
               onOpenOpportunity={setSelectedOpportunity}
+              onOpenNotification={handleOpenNotification}
               onTranslate={handleTranslateOpportunity}
               onReport={handleReportOpportunity}
               onSavePreferences={handleSaveNotificationPreferences}
@@ -2657,10 +2804,18 @@ export default function App() {
             }
             isSaved={selectedOpportunity ? savedIds.includes(selectedOpportunity.id) : false}
             onClose={() => setSelectedOpportunity(null)}
-            onToggleSave={handleToggleSave}
-            onTranslate={handleTranslateOpportunity}
-            onFeedback={handleOpportunityFeedback}
-            onReport={handleReportOpportunity}
+            onToggleSave={
+              selectedOpportunity.id > 0 ? handleToggleSave : () => undefined
+            }
+            onTranslate={
+              selectedOpportunity.id > 0 ? handleTranslateOpportunity : undefined
+            }
+            onFeedback={
+              selectedOpportunity.id > 0 ? handleOpportunityFeedback : undefined
+            }
+            onReport={
+              selectedOpportunity.id > 0 ? handleReportOpportunity : undefined
+            }
           />
         </Suspense>
       )}

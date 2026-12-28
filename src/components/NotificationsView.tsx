@@ -64,6 +64,7 @@ interface NotificationsViewProps {
   onHideNotification: (id: number) => Promise<void>;
   onToggleSave: (opportunityId: number) => void;
   onOpenOpportunity: (opp: Opportunity) => void;
+  onOpenNotification?: (notif: NotificationItem) => void;
   onTranslate?: (id: number) => Promise<Opportunity | null>;
   onReport?: (id: number, reason: string, details?: string) => Promise<boolean>;
   onSavePreferences?: (prefs: {
@@ -121,6 +122,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   onHideNotification,
   onToggleSave,
   onOpenOpportunity,
+  onOpenNotification,
   onTranslate,
   onReport,
   onSavePreferences,
@@ -458,6 +460,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     cardData: {
       key: string;
       notifId: number | null;
+      notif: NotificationItem | null;
       opp: Opportunity | null;
       title: string;
       summary: string;
@@ -500,16 +503,16 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       }
       if (cardData.opp) {
         onOpenOpportunity(cardData.opp);
+        return;
+      }
+      if (cardData.notif && onOpenNotification) {
+        onOpenNotification(cardData.notif);
       }
     };
 
     const renderFooter = () => (
       <div className="mt-3 flex items-center justify-between gap-2 pt-1">
-        <button
-          type="button"
-          onClick={handleOpen}
-          className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
-        >
+        <div className="flex items-center gap-2 min-w-0 text-left">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-[#0066FF] dark:text-[#38BDF8]">
             {monogram}
           </span>
@@ -522,22 +525,24 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
             {cardData.relativeTime}
           </span>
-        </button>
+        </div>
 
         <div
           className="flex items-center gap-0.5 shrink-0"
           ref={isMenuOpen ? menuContainerRef : undefined}
+          onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
-            onClick={() =>
-              handleShareCard(
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleShareCard(
                 cardData.key,
                 cardData.title,
                 cardData.institution,
                 cardData.sourceUrl,
-              )
-            }
+              );
+            }}
             aria-label="Partilhar notificação"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
           >
@@ -553,7 +558,10 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               type="button"
               aria-label="Opções da notificação"
               aria-expanded={isMenuOpen}
-              onClick={() => setOpenMenuKey((curr) => (curr === cardData.key ? null : cardData.key))}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenMenuKey((curr) => (curr === cardData.key ? null : cardData.key));
+              }}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
               <MoreVertical className="h-4 w-4" />
@@ -562,9 +570,10 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             {isMenuOpen && (
               <div
                 role="menu"
+                onClick={(e) => e.stopPropagation()}
                 className="absolute right-0 bottom-11 z-40 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 shadow-xl text-xs"
               >
-                {cardData.opp && (
+                {(cardData.opp || cardData.notif) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -704,17 +713,26 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     return (
       <article
         key={cardData.key}
-        className={`animate-rr-card-enter ${isMenuOpen ? 'z-30' : 'z-0'} relative py-4 transition-colors overflow-visible ${
-          !cardData.isRead ? 'bg-blue-50/40 dark:bg-sky-950/20 px-3 -mx-3 rounded-xl' : ''
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          if (isMenuOpen) return;
+          handleOpen();
+        }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleOpen();
+          }
+        }}
+        className={`animate-rr-card-enter ${isMenuOpen ? 'z-30' : 'z-0'} relative py-4 transition-colors overflow-visible cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2583C5] hover:bg-slate-100/60 dark:hover:bg-slate-900/60 ${
+          !cardData.isRead ? 'bg-blue-50/40 dark:bg-sky-950/20 px-3 -mx-3' : 'px-2 -mx-2'
         }`}
       >
         {isFeaturedHero && hasOfficialImage ? (
           <div className="space-y-3">
-            <button
-              type="button"
-              onClick={handleOpen}
-              className="block w-full aspect-[16/9] overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
-            >
+            <div className="block w-full aspect-[16/9] overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
               <img
                 src={safeImg!}
                 alt={cardData.title}
@@ -722,7 +740,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 onError={() => setFailedImages((prev) => ({ ...prev, [cardData.key]: true }))}
                 className="h-full w-full object-cover"
               />
-            </button>
+            </div>
             <div>
               <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#2583C5] dark:text-[#38BDF8] mb-1">
                 <span className="truncate">{cardData.category}</span>
@@ -730,14 +748,12 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   <span className="shrink-0 text-[11px] font-semibold">Nova</span>
                 )}
               </div>
-              <button type="button" onClick={handleOpen} className="w-full text-left cursor-pointer">
-                <h3 className="font-display text-lg font-semibold leading-snug text-slate-900 dark:text-white line-clamp-2">
-                  {displayCardTitle}
-                </h3>
-                <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
-                  {displayCardSummary}
-                </p>
-              </button>
+              <h3 className="font-display text-lg font-semibold leading-snug text-slate-900 dark:text-white line-clamp-2">
+                {displayCardTitle}
+              </h3>
+              <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
+                {displayCardSummary}
+              </p>
               {renderFooter()}
             </div>
           </div>
@@ -751,22 +767,15 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                     <span className="shrink-0 text-[11px] font-semibold">· Nova</span>
                   )}
                 </div>
-                <button type="button" onClick={handleOpen} className="w-full text-left cursor-pointer">
-                  <h3 className="font-display text-base font-semibold leading-snug text-slate-900 dark:text-white line-clamp-2">
-                    {displayCardTitle}
-                  </h3>
-                  <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
-                    {displayCardSummary}
-                  </p>
-                </button>
+                <h3 className="font-display text-base font-semibold leading-snug text-slate-900 dark:text-white line-clamp-2">
+                  {displayCardTitle}
+                </h3>
+                <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
+                  {displayCardSummary}
+                </p>
               </div>
               {hasOfficialImage && (
-                <button
-                  type="button"
-                  onClick={handleOpen}
-                  aria-label={`Abrir ${cardData.title}`}
-                  className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
-                >
+                <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
                   <img
                     src={safeImg!}
                     alt={cardData.title}
@@ -774,7 +783,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                     onError={() => setFailedImages((prev) => ({ ...prev, [cardData.key]: true }))}
                     className="h-full w-full object-cover"
                   />
-                </button>
+                </div>
               )}
             </div>
             {renderFooter()}
@@ -784,6 +793,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         {cardData.opp && reportOppId === cardData.opp.id && (
           <form
             onSubmit={handleSubmitReport}
+            onClick={(e) => e.stopPropagation()}
             className="mx-4 mb-4 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/35 p-3 space-y-2.5 text-xs"
           >
             <div className="flex items-center justify-between">
@@ -1262,6 +1272,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 {
                   key: `saved-${opp.id}`,
                   notifId: null,
+                  notif: null,
                   opp,
                   title: cleanOpportunityTitle(opp.title) || opp.title,
                   summary:
@@ -1314,6 +1325,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               {
                 key: `notif-${item.id}`,
                 notifId: item.id,
+                notif: item,
                 opp: linkedOpp,
                 title,
                 summary,

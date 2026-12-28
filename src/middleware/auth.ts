@@ -95,7 +95,8 @@ export const requireAuth = async (
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())
     ) {
       const origin = req.headers.origin;
-      const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString();
+      const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '').toString();
+      const host = rawHost.split(',')[0]?.trim() || '';
       const customHeader = req.headers['x-requested-with'];
       let originMatches = false;
       if (origin && host) {

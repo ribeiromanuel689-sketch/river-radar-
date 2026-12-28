@@ -6,21 +6,55 @@
     <title>River Radar — Informação que antecipa oportunidades</title>
     <meta
       name="description"
-      content="Plataforma inteligente de descoberta, verificação e organização de bolsas de estudo, estágios, formações, hackathons e oportunidades tecnológicas com foco em Angola, África e internacional."
+      content="Descubra bolsas de estudo, estágios, empregos, formações e eventos verificados em Angola, África e no mundo. Aceda já ao River Radar."
     />
+    <!-- RR_CANONICAL_URL -->
+    <meta property="og:site_name" content="River Radar" />
+    <meta property="og:locale" content="pt_AO" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="/" />
     <meta property="og:title" content="River Radar — Informação que antecipa oportunidades" />
     <meta
       property="og:description"
-      content="Descubra bolsas, estágios, hackathons e formações tecnológicas verificadas em Angola, África e no mundo."
+      content="Descubra bolsas de estudo, estágios, empregos, formações e eventos verificados em Angola, África e no mundo. Aceda já ao River Radar."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-river-radar.jpg" />
+    <meta property="og:image:secure_url" content="/og-river-radar.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="River Radar — Angola · África · Internacional" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="River Radar — Informação que antecipa oportunidades" />
+    <meta
+      name="twitter:description"
+      content="Descubra bolsas de estudo, estágios, empregos, formações e eventos verificados em Angola, África e no mundo. Aceda já ao River Radar."
+    />
+    <meta name="twitter:image" content="/og-river-radar.jpg" />
+    <meta name="twitter:image:alt" content="River Radar — Angola · África · Internacional" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "River Radar",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "All",
+        "inLanguage": "pt-AO",
+        "description": "Descubra bolsas de estudo, estágios, empregos, formações e eventos verificados em Angola, África e no mundo.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "AOA"
+        }
+      }
+    </script>
     <meta name="theme-color" content="#123D65" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="River Radar" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -59,11 +93,16 @@
         padding: 0 16px;
         gap: 10px;
       }
-      .rr-boot-dot {
-        width: 28px;
-        height: 28px;
+      .rr-boot-logo {
+        width: 32px;
+        height: 32px;
         border-radius: 8px;
-        background: linear-gradient(135deg, #123d65, #2583c5);
+        background: #ffffff;
+        object-fit: contain;
+        padding: 2px;
+        box-sizing: border-box;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+        border: 1px solid rgba(226, 232, 240, 0.9);
       }
       .rr-boot-brand {
         font-weight: 700;
@@ -102,7 +141,7 @@
     <div id="root">
       <div class="rr-boot-shell" aria-busy="true" aria-label="A iniciar River Radar">
         <div class="rr-boot-bar">
-          <div class="rr-boot-dot"></div>
+          <img src="/pwa-192x192.png" alt="River Radar" class="rr-boot-logo" width="32" height="32" />
           <span class="rr-boot-brand">River Radar</span>
         </div>
         <div class="rr-boot-grid">

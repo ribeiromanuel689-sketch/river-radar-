@@ -81,13 +81,19 @@ export function subscribeFirebaseAuthState(listener: (user: User | null) => void
 }
 
 export async function signInWithGoogle(): Promise<UserCredential> {
-  setFirebaseSessionHint(true);
-  const [auth, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
-    ensureFirebaseAuth(),
-    import('firebase/auth'),
-  ]);
-  const provider = new GoogleAuthProvider();
-  return signInWithPopup(auth, provider);
+  try {
+    const [auth, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+      ensureFirebaseAuth(),
+      import('firebase/auth'),
+    ]);
+    const provider = new GoogleAuthProvider();
+    const credential = await signInWithPopup(auth, provider);
+    setFirebaseSessionHint(true);
+    return credential;
+  } catch (err) {
+    setFirebaseSessionHint(false);
+    throw err;
+  }
 }
 
 export function setInMemorySessionToken(token: string | null) {

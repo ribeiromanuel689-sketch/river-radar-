@@ -35,20 +35,77 @@ function getAllowedCorsOrigins(req: express.Request): Set<string> {
     'http://127.0.0.1:3000',
     'https://aistudio.google.com',
   ]);
-  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString();
+  const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '').toString();
+  const host = rawHost.split(',')[0]?.trim();
   if (host) {
     origins.add(`https://${host}`);
     origins.add(`http://${host}`);
   }
-  const appUrl = process.env['APP_URL'];
-  if (appUrl) {
+  for (const envUrl of [process.env['APP_URL'], process.env['RENDER_EXTERNAL_URL']]) {
+    if (!envUrl) continue;
     try {
-      origins.add(new URL(appUrl).origin);
+      origins.add(new URL(envUrl).origin);
     } catch {
       // Ignore malformed env var
     }
   }
   return origins;
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function resolvePublicOrigin(req: express.Request): string {
+  const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '').toString();
+  const host = rawHost.split(',')[0]?.trim() || '';
+  if (host && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(host)) {
+    const rawProto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString();
+    const proto = rawProto.split(',')[0]?.trim().toLowerCase() === 'http' ? 'http' : 'https';
+    try {
+      return new URL(`${proto}://${host}`).origin;
+    } catch {
+      // Fall through to env vars
+    }
+  }
+  for (const envUrl of [process.env['RENDER_EXTERNAL_URL'], process.env['APP_URL']]) {
+    if (!envUrl) continue;
+    try {
+      const parsed = new URL(envUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed env var
+    }
+  }
+  return '';
+}
+
+function injectAbsoluteSocialMeta(html: string, req: express.Request): string {
+  const origin = resolvePublicOrigin(req);
+  if (!origin) return html;
+  const pageUrl = escapeHtmlAttr(`${origin}/`);
+  const imageUrl = escapeHtmlAttr(`${origin}/og-river-radar.jpg`);
+  return html
+    .replace('<!-- RR_CANONICAL_URL -->', `<link rel="canonical" href="${pageUrl}" />`)
+    .replace('<meta property="og:url" content="/" />', `<meta property="og:url" content="${pageUrl}" />`)
+    .replace(
+      '<meta property="og:image" content="/og-river-radar.jpg" />',
+      `<meta property="og:image" content="${imageUrl}" />`,
+    )
+    .replace(
+      '<meta property="og:image:secure_url" content="/og-river-radar.jpg" />',
+      `<meta property="og:image:secure_url" content="${imageUrl}" />`,
+    )
+    .replace(
+      '<meta name="twitter:image" content="/og-river-radar.jpg" />',
+      `<meta name="twitter:image" content="${imageUrl}" />`,
+    );
 }
 
 async function startServer() {
@@ -198,9 +255,25 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get('/', async (req, res, next) => {
+      try {
+        const rawHtml = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(injectAbsoluteSocialMeta(transformed, req));
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const prodIndexHtmlPath = path.join(distPath, 'index.html');
+    const prodIndexTemplate = fs.existsSync(prodIndexHtmlPath)
+      ? fs.readFileSync(prodIndexHtmlPath, 'utf8')
+      : null;
+
     app.use(
       '/assets',
       express.static(path.join(distPath, 'assets'), {
@@ -216,6 +289,7 @@ async function startServer() {
     );
     app.use(
       express.static(distPath, {
+        index: false,
         maxAge: '1h',
         setHeaders: (res, filePath) => {
           if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
@@ -228,9 +302,17 @@ async function startServer() {
         },
       }),
     );
-    app.get('*', (_req, res) => {
+    app.use('/api', (_req, res) => {
+      res.status(404).json({ error: 'Rota da API não encontrada.' });
+    });
+    app.get('*', (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (prodIndexTemplate) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(injectAbsoluteSocialMeta(prodIndexTemplate, req));
+        return;
+      }
+      res.sendFile(prodIndexHtmlPath);
     });
   }
 

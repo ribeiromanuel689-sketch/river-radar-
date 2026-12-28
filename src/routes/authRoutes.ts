@@ -34,6 +34,49 @@ function normalizePhone(raw: unknown): string | null {
   return cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
 }
 
+function getPgErrorCode(err: unknown): string {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
+  if (typeof e?.code === 'string') return e.code;
+  if (typeof e?.cause?.code === 'string') return e.cause.code;
+  return '';
+}
+
+function classifyAuthDbError(
+  context: string,
+  err: unknown,
+  fallbackMessage: string,
+): { status: number; message: string } {
+  const code = getPgErrorCode(err);
+  const rawMsg = err instanceof Error ? err.message.slice(0, 160) : 'Unknown error';
+  console.error(`[Auth ${context}] failed (code=${code || 'none'}): ${rawMsg}`);
+
+  if (code === '42P01' || code === '42703') {
+    return {
+      status: 503,
+      message:
+        'A base de dados ainda não tem o esquema atualizado. Execute a migração (npm run db:push) e tente novamente.',
+    };
+  }
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNRESET' ||
+    code === '28P01' ||
+    code === '3D000' ||
+    code === '57P01' ||
+    /no pg_hba|ssl|connection terminated|timeout expired/i.test(rawMsg)
+  ) {
+    return {
+      status: 503,
+      message:
+        'Não foi possível ligar à base de dados PostgreSQL. Verifique DATABASE_URL e SSL no servidor.',
+    };
+  }
+
+  return { status: 500, message: fallbackMessage };
+}
+
 export function createAuthRouter() {
   const router = Router();
   const authRateLimiter = createRateLimiter({
@@ -152,31 +195,43 @@ export function createAuthRouter() {
       const passwordHash = await hashPasswordArgon2id(password);
       const uid = `rr_${crypto.randomUUID()}`;
       const hasOnboardingFields = Boolean(req.body?.completedWizard);
-      const inserted = await db
-        .insert(users)
-        .values({
-          uid,
-          email: storageEmail,
-          username: customUsername,
-          phone: resolvedPhone,
-          passwordHash,
-          authProvider: 'password',
-          emailVerified: false,
-          fullName: fullName || (resolvedEmail ? resolvedEmail.split('@')[0] : resolvedPhone || 'Estudante River Radar'),
-          role: 'student',
-          primaryArea,
-          specialty,
-          areasOfInterest,
-          specialties,
-          province,
-          municipality,
-          preferredLanguage,
-          notifyPush,
-          notifyEmail,
-          onboardingCompleted: hasOnboardingFields,
-          interests: areasOfInterest,
-        })
-        .returning();
+      const userInsertValues = {
+        uid,
+        email: storageEmail,
+        username: customUsername,
+        phone: resolvedPhone,
+        passwordHash,
+        authProvider: 'password' as const,
+        emailVerified: false,
+        fullName: fullName || (resolvedEmail ? resolvedEmail.split('@')[0] : resolvedPhone || 'Estudante River Radar'),
+        role: 'student' as const,
+        primaryArea,
+        specialty,
+        areasOfInterest,
+        specialties,
+        province,
+        municipality,
+        preferredLanguage,
+        notifyPush,
+        notifyEmail,
+        onboardingCompleted: hasOnboardingFields,
+        interests: areasOfInterest,
+      };
+
+      let inserted;
+      try {
+        inserted = await db.insert(users).values(userInsertValues).returning();
+      } catch (insertErr) {
+        if (getPgErrorCode(insertErr) === '23505') {
+          const fallbackUsername = `${baseUsernameSource || 'talento'}${crypto.randomInt(10000, 99999)}`;
+          inserted = await db
+            .insert(users)
+            .values({ ...userInsertValues, username: fallbackUsername })
+            .returning();
+        } else {
+          throw insertErr;
+        }
+      }
 
       const createdUser = inserted[0];
 
@@ -214,8 +269,13 @@ export function createAuthRouter() {
         emailVerificationRequired: Boolean(resolvedEmail),
         message: 'Conta criada com segurança.',
       });
-    } catch {
-      res.status(500).json({ error: 'Não foi possível concluir o registo neste momento.' });
+    } catch (err) {
+      const classified = classifyAuthDbError(
+        'register',
+        err,
+        'Não foi possível concluir o registo neste momento.',
+      );
+      res.status(classified.status).json({ error: classified.message });
     }
   });
 
@@ -333,8 +393,13 @@ export function createAuthRouter() {
         user: sanitizeUserRecord(account),
         sessionToken: rawSession,
       });
-    } catch {
-      res.status(500).json({ error: 'Erro ao processar início de sessão.' });
+    } catch (err) {
+      const classified = classifyAuthDbError(
+        'login',
+        err,
+        'Erro ao processar início de sessão.',
+      );
+      res.status(classified.status).json({ error: classified.message });
     }
   });
 
@@ -464,8 +529,13 @@ export function createAuthRouter() {
       );
 
       res.json({ message: 'Palavra-passe atualizada com segurança. Pode iniciar sessão.' });
-    } catch {
-      res.status(500).json({ error: 'Erro ao redefinir palavra-passe.' });
+    } catch (err) {
+      const classified = classifyAuthDbError(
+        'reset-password',
+        err,
+        'Erro ao redefinir palavra-passe.',
+      );
+      res.status(classified.status).json({ error: classified.message });
     }
   });
 
@@ -513,8 +583,13 @@ export function createAuthRouter() {
         .where(eq(authTokens.id, rows[0].id));
 
       res.json({ verified: true, message: 'E-mail confirmado com sucesso.' });
-    } catch {
-      res.status(500).json({ error: 'Erro ao validar o e-mail.' });
+    } catch (err) {
+      const classified = classifyAuthDbError(
+        'verify-email',
+        err,
+        'Erro ao validar o e-mail.',
+      );
+      res.status(classified.status).json({ error: classified.message });
     }
   });
 

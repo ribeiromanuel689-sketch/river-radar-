@@ -164,11 +164,26 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'RiverRadar' },
         body: JSON.stringify({ email: trimmedEmail }),
       });
-      const data = await res.json();
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      let data: { error?: string; message?: string } | null = null;
+      if (contentType.includes('application/json')) {
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+      }
       if (!res.ok) {
-        setLocalError(data.error || 'Não foi possível processar o pedido.');
+        setLocalError(
+          data?.error ||
+            (res.status === 404 || res.status === 405
+              ? 'O servidor de autenticação (/api/auth) não foi encontrado neste domínio.'
+              : 'Não foi possível processar o pedido.'),
+        );
       } else {
-        setRecoveryNotice(data.message);
+        setRecoveryNotice(
+          data?.message || 'Se o endereço existir, o pedido foi registado.',
+        );
       }
     } catch {
       setLocalError('Erro de ligação ao solicitar recuperação.');
@@ -196,11 +211,24 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'RiverRadar' },
         body: JSON.stringify({ token: resetToken.trim(), newPassword }),
       });
-      const data = await res.json();
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      let data: { error?: string; message?: string } | null = null;
+      if (contentType.includes('application/json')) {
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+      }
       if (!res.ok) {
-        setLocalError(data.error || 'Código inválido ou expirado.');
+        setLocalError(
+          data?.error ||
+            (res.status === 404 || res.status === 405
+              ? 'O servidor de autenticação (/api/auth) não foi encontrado neste domínio.'
+              : 'Código inválido ou expirado.'),
+        );
       } else {
-        setRecoveryNotice(data.message);
+        setRecoveryNotice(data?.message || 'Palavra-passe atualizada com sucesso.');
         setResetToken('');
         setNewPassword('');
       }

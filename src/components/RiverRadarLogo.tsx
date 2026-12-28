@@ -1,7 +1,7 @@
 import React from 'react';
 
 export const RIVER_RADAR_FULL_LOGO_SRC = '/assets/aistudio/IMG_20261227_123740_45f5978b.jpg';
-export const RIVER_RADAR_SYMBOL_SRC = '/assets/aistudio/IMG_20261227_123803_6a672157.jpg';
+export const RIVER_RADAR_SYMBOL_SRC = '/pwa-192x192.png';
 
 interface RiverRadarLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'hero';
@@ -45,12 +45,12 @@ export const RiverRadarLogo: React.FC<RiverRadarLogoProps> = ({
 
   const symbolBox =
     size === 'hero'
-      ? 'h-14 w-14 rounded-2xl p-1.5'
+      ? 'h-14 w-14 rounded-2xl p-0.5'
       : size === 'lg'
-        ? 'h-11 w-11 rounded-xl p-1'
+        ? 'h-11 w-11 rounded-xl p-0.5'
         : size === 'sm'
-          ? 'h-8 w-8 rounded-lg p-1'
-          : 'h-9 w-9 rounded-xl p-1';
+          ? 'h-8 w-8 rounded-lg p-0.5'
+          : 'h-9 w-9 rounded-xl p-0.5';
 
   if (mode === 'symbol') {
     return (
