@@ -436,11 +436,13 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
 
   const handleToggleCardTranslation = async (key: string, opp: Opportunity | null) => {
     if (!opp) return;
-    if (translatedKeys[key]) {
+    const hasAutoPt = Boolean(opp.translatedTitlePt && opp.translatedDescriptionPt);
+    const currentlyShowingPt = translatedKeys[key] !== undefined ? translatedKeys[key] : hasAutoPt;
+    if (currentlyShowingPt) {
       setTranslatedKeys((prev) => ({ ...prev, [key]: false }));
       return;
     }
-    if (opp.translatedTitlePt && opp.translatedDescriptionPt) {
+    if (hasAutoPt) {
       setTranslatedKeys((prev) => ({ ...prev, [key]: true }));
       return;
     }
@@ -483,18 +485,21 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     const hasOfficialImage = Boolean(safeImg && !imgFailed);
     const monogram = getInstitutionMonogram(cardData.institution);
     const isMenuOpen = openMenuKey === cardData.key;
+    const translatedTitleSource =
+      cardData.opp?.translatedTitlePt || cardData.notif?.translatedTitlePt || null;
+    const translatedDescSource =
+      cardData.opp?.translatedDescriptionPt || cardData.notif?.translatedDescriptionPt || null;
+    const hasTranslationAvailable = Boolean(translatedTitleSource && translatedDescSource);
     const isTranslated = Boolean(
-      translatedKeys[cardData.key] &&
-        cardData.opp?.translatedTitlePt &&
-        cardData.opp?.translatedDescriptionPt,
+      hasTranslationAvailable && translatedKeys[cardData.key] !== false,
     );
     const displayCardTitle =
-      isTranslated && cardData.opp?.translatedTitlePt
-        ? cleanOpportunityTitle(cardData.opp.translatedTitlePt) || cardData.opp.translatedTitlePt
+      isTranslated && translatedTitleSource
+        ? cleanOpportunityTitle(translatedTitleSource) || translatedTitleSource
         : cardData.title;
     const displayCardSummary =
-      isTranslated && cardData.opp?.translatedDescriptionPt
-        ? cleanOpportunityText(cardData.opp.translatedDescriptionPt) || cardData.opp.translatedDescriptionPt
+      isTranslated && translatedDescSource
+        ? cleanOpportunityText(translatedDescSource) || translatedDescSource
         : cardData.summary;
 
     const handleOpen = () => {

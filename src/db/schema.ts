@@ -41,6 +41,7 @@ export interface UserNotificationPreferences {
   frequency?: 'imediata' | 'diaria' | 'semanal';
   categories: string[];
   areas?: string[];
+  subareas?: string[];
   specialties?: string[];
   scopes?: string[];
   modalities?: string[];

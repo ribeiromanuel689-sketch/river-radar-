@@ -52,7 +52,9 @@ export const OpportunityDetailDrawer: React.FC<OpportunityDetailDrawerProps> = (
 }) => {
   const [sharedFeedback, setSharedFeedback] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [showTranslated, setShowTranslated] = useState(false);
+  const [showTranslated, setShowTranslated] = useState(
+    Boolean(opportunity?.translatedTitlePt && opportunity?.translatedDescriptionPt),
+  );
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -63,12 +65,14 @@ export const OpportunityDetailDrawer: React.FC<OpportunityDetailDrawerProps> = (
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
-    setShowTranslated(false);
+    setShowTranslated(
+      Boolean(opportunity?.translatedTitlePt && opportunity?.translatedDescriptionPt),
+    );
     setTranslateError(null);
     setReportOpen(false);
     setReportDetails('');
     setImgFailed(false);
-  }, [opportunity?.id]);
+  }, [opportunity?.id, opportunity?.translatedTitlePt, opportunity?.translatedDescriptionPt]);
 
   if (!opportunity) return null;
 

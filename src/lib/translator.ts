@@ -56,6 +56,25 @@ function getApiErrorStatus(err: unknown): number {
   return 0;
 }
 
+export function isPortugueseText(title: string, description = ''): boolean {
+  return detectContentLanguage(title, description) === 'pt';
+}
+
+export function resolvePortugueseDisplayText(input: {
+  title: string;
+  description?: string;
+  translatedTitlePt?: string | null;
+  translatedDescriptionPt?: string | null;
+}): { title: string; description: string; isTranslated: boolean } {
+  const hasTitlePt = Boolean(input.translatedTitlePt && input.translatedTitlePt.trim());
+  const hasDescPt = Boolean(input.translatedDescriptionPt && input.translatedDescriptionPt.trim());
+  return {
+    title: hasTitlePt ? input.translatedTitlePt!.trim() : input.title,
+    description: hasDescPt ? input.translatedDescriptionPt!.trim() : (input.description ?? ''),
+    isTranslated: hasTitlePt || hasDescPt,
+  };
+}
+
 export async function translateOpportunityToPortuguese(input: {
   title: string;
   description: string;
@@ -87,7 +106,7 @@ ${JSON.stringify(safePayload)}
 
   const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel; timeoutMs: number }> = [
     { model: 'gemini-3.5-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 25000 },
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, timeoutMs: 25000 },
+    { model: 'gemini-helium', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 25000 },
   ];
 
   let responseText: string | undefined;
@@ -148,4 +167,31 @@ ${JSON.stringify(safePayload)}
       ? parsed.benefitsPt.map((b) => cleanOpportunityText(String(b))).filter(Boolean)
       : input.benefits,
   };
+}
+
+export async function translateNotificationTextToPortuguese(input: {
+  title: string;
+  body: string;
+}): Promise<{ titlePt: string; bodyPt: string }> {
+  if (!process.env['GEMINI_API_KEY']) {
+    return { titlePt: input.title, bodyPt: input.body };
+  }
+  if (isPortugueseText(input.title, input.body)) {
+    return { titlePt: input.title, bodyPt: input.body };
+  }
+  try {
+    const translated = await translateOpportunityToPortuguese({
+      title: input.title,
+      description: input.body,
+      requirements: [],
+      benefits: [],
+    });
+    return {
+      titlePt: translated.titlePt.slice(0, 120) || input.title,
+      bodyPt: translated.descriptionPt.slice(0, 260) || input.body,
+    };
+  } catch (err) {
+    console.warn('Auto-translate notification fallback to original:', err instanceof Error ? err.message : err);
+    return { titlePt: input.title, bodyPt: input.body };
+  }
 }

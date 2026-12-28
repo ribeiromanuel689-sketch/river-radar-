@@ -9,14 +9,24 @@ import {
   sanitizeExtractedImageUrl,
 } from '../src/lib/imageExtractor.ts';
 import { evaluateOpportunityMatch, isDeadlineExpired } from '../src/lib/recommendation.ts';
-import { detectContentLanguage } from '../src/lib/translator.ts';
-import { doesItemMatchUserNotificationPrefs } from '../src/lib/web-push.ts';
+import {
+  detectContentLanguage,
+  isPortugueseText,
+  resolvePortugueseDisplayText,
+} from '../src/lib/translator.ts';
+import {
+  doesItemMatchUserNotificationPrefs,
+  getNotificationMatchPriority,
+} from '../src/lib/web-push.ts';
 import {
   AREA_SPECIALTIES_MAP,
   BROAD_TRAINING_AREAS,
+  OFFICIAL_SPECIALTIES_FLAT,
+  OFFICIAL_SUBAREAS_FLAT,
   getSpecialtiesForAreas,
   inferAreaAndSpecialtiesFromText,
   normalizeBroadArea,
+  searchTaxonomy,
 } from '../src/shared/constants.ts';
 import {
   assessOpportunitySecurity,
@@ -82,6 +92,23 @@ describe('Colector, Higienização, Idioma e Recomendações', () => {
       ),
       'fr',
     );
+    assert.equal(
+      isPortugueseText('Scholarship for Computer Science', 'Apply now before the deadline.'),
+      false,
+    );
+    assert.equal(
+      isPortugueseText('Bolsa de Engenharia Informática', 'Candidaturas abertas em Luanda.'),
+      true,
+    );
+    const localized = resolvePortugueseDisplayText({
+      title: 'Software Engineering Fellowship',
+      description: 'Apply now for students in Africa.',
+      translatedTitlePt: 'Bolsa de Engenharia de Software',
+      translatedDescriptionPt: 'Candidate-se agora para estudantes em África.',
+    });
+    assert.equal(localized.isTranslated, true);
+    assert.equal(localized.title, 'Bolsa de Engenharia de Software');
+    assert.equal(localized.description, 'Candidate-se agora para estudantes em África.');
   });
 
   it('calcula hash consistente para deteção de duplicados', () => {
@@ -141,13 +168,15 @@ describe('Colector, Higienização, Idioma e Recomendações', () => {
     assert.equal(ogImg, 'https://ciencia.ao/assets/bolsa-2026.webp');
   });
 
-  it('mantém exatamente 11 grandes áreas de formação, 51 especialidades e normalização/inferência automática', () => {
+  it('mantém exatamente 11 grandes áreas oficiais, subáreas e especialidades em 3 níveis com normalização/inferência automática', () => {
     assert.equal(BROAD_TRAINING_AREAS.length, 11);
+    assert.equal(OFFICIAL_SUBAREAS_FLAT.length, 36);
+    assert.ok(OFFICIAL_SPECIALTIES_FLAT.length >= 170);
     const totalSpecialties = Object.values(AREA_SPECIALTIES_MAP).reduce(
       (sum, list) => sum + list.length,
       0,
     );
-    assert.equal(totalSpecialties, 51);
+    assert.equal(totalSpecialties, OFFICIAL_SPECIALTIES_FLAT.length);
 
     assert.equal(normalizeBroadArea('Informática'), 'Ciências Exatas, Engenharias e Tecnologia');
     assert.equal(normalizeBroadArea('Saúde'), 'Ciências da Saúde');
@@ -155,6 +184,7 @@ describe('Colector, Higienização, Idioma e Recomendações', () => {
 
     const healthSpecs = getSpecialtiesForAreas(['Ciências da Saúde']);
     assert.ok(healthSpecs.includes('Enfermagem'));
+    assert.ok(healthSpecs.includes('Análises Clínicas'));
     assert.ok(!healthSpecs.includes('Cibersegurança'));
 
     const inferred = inferAreaAndSpecialtiesFromText(
@@ -165,6 +195,144 @@ describe('Colector, Higienização, Idioma e Recomendações', () => {
     assert.equal(inferred.area, 'Ciências da Saúde');
     assert.ok(inferred.specialties.includes('Enfermagem'));
     assert.ok(inferred.specialties.includes('Análises Clínicas'));
+
+    const solarInferred = inferAreaAndSpecialtiesFromText(
+      'Técnico de Energia Solar e Fotovoltaica',
+      'Instalação de painéis solares e sistemas de energias renováveis.',
+      'Formações',
+    );
+    assert.equal(solarInferred.area, 'Indústria, Construção e Manutenção');
+    assert.ok(solarInferred.specialties.includes('Energias Renováveis (Solar/Eólica)'));
+  });
+
+  it('pesquisa taxonomia em tempo real ignorando acentos, ordem de palavras e siglas curtas', () => {
+    const analiseHits = searchTaxonomy('analise');
+    assert.ok(analiseHits.some((r) => r.label.includes('Análise de Dados')));
+    assert.ok(analiseHits.some((r) => r.label === 'Análises Clínicas'));
+
+    const redesHits = searchTaxonomy('redes');
+    assert.ok(redesHits.some((r) => r.label === 'Redes de Computadores'));
+
+    const tiHits = searchTaxonomy('ti');
+    assert.ok(tiHits.some((r) => r.label === 'Suporte Técnico e Helpdesk'));
+
+    const suporteHits = searchTaxonomy('suporte');
+    assert.ok(suporteHits.some((r) => r.label === 'Suporte Técnico e Helpdesk'));
+
+    const solarHits = searchTaxonomy('solar');
+    assert.ok(solarHits.some((r) => r.label === 'Energias Renováveis (Solar/Eólica)'));
+
+    const petroleoHits = searchTaxonomy('petroleo');
+    assert.ok(petroleoHits.some((r) => r.label === 'Engenharia de Petróleos e Gás'));
+    assert.ok(petroleoHits.some((r) => r.label === 'Direito Petrolífero e Ambiental'));
+
+    const multiWord = searchTaxonomy('dados ciencia');
+    assert.ok(multiWord.some((r) => r.label === 'Ciência de Dados (Data Science)'));
+    assert.equal(searchTaxonomy('zzzzTermoInexistente999').length, 0);
+  });
+
+  it('prioriza recomendação e alertas por Especialidade/Ofício exato > Subárea > Grande Área', () => {
+    const user: UserProfile = {
+      id: 9,
+      uid: 'u9',
+      email: 'redes@isptec.ao',
+      fullName: 'Carlos Neto',
+      role: 'student',
+      primaryArea: 'Ciências Exatas, Engenharias e Tecnologia',
+      areasOfInterest: ['Ciências Exatas, Engenharias e Tecnologia'],
+      specialties: ['Redes de Computadores'],
+      preferredCategories: [],
+      educationLevel: 'Ensino superior',
+      institutionName: 'ISPTEC',
+      courseName: 'Telecomunicações',
+      studyStatus: 'A frequentar',
+      province: 'Luanda',
+      interests: [],
+      experiences: [],
+      skills: [],
+      qualifications: [],
+      objectives: [],
+      privacyShareQualifications: false,
+      onboardingCompleted: true,
+      notifyEmail: true,
+      notifyPush: true,
+      notificationPreferences: {
+        opportunities: true,
+        importantInfo: true,
+        deadlines: true,
+        categories: [],
+        areas: ['Ciências Exatas, Engenharias e Tecnologia'],
+        subareas: ['Infraestrutura e Segurança'],
+        specialties: ['Redes de Computadores'],
+      },
+      createdAt: '2026-12-01T00:00:00Z',
+    };
+
+    const baseOpp: Opportunity = {
+      id: 1,
+      itemType: 'opportunity',
+      language: 'pt',
+      title: 'Oportunidade Técnica',
+      slug: 'opp-base',
+      description: 'Vaga técnica aberta.',
+      institution: 'Entidade X',
+      category: 'Empregos júnior',
+      area: 'Ciências Exatas, Engenharias e Tecnologia',
+      specialties: [],
+      scope: 'Angola',
+      location: 'Cabinda',
+      modality: 'Presencial',
+      experienceLevel: 'Intermédio',
+      requirements: ['Formação técnica'],
+      benefits: [],
+      interests: [],
+      deadline: '2027-08-30',
+      publishedAt: '2026-12-01',
+      lastVerifiedAt: '2026-12-10T00:00:00Z',
+      status: 'Confirmada',
+      verificationStatus: 'Confirmada',
+      sourceId: null,
+      sourceUrl: 'https://exemplo.ao/vaga',
+      sourceChannel: 'Website Oficial',
+      contentHash: 'h1',
+      latitude: null,
+      longitude: null,
+      imageUrl: null,
+      imageOrigin: null,
+      imageRights: null,
+      featured: false,
+      createdAt: '2026-12-01T00:00:00Z',
+    };
+
+    const exactOpp: Opportunity = {
+      ...baseOpp,
+      id: 1,
+      title: 'Analista de Redes de Computadores',
+      specialties: ['Redes de Computadores'],
+    };
+    const subareaOpp: Opportunity = {
+      ...baseOpp,
+      id: 2,
+      title: 'Técnico de Cibersegurança',
+      specialties: ['Cibersegurança'],
+    };
+    const areaOnlyOpp: Opportunity = {
+      ...baseOpp,
+      id: 3,
+      title: 'Assistente de Matemática Aplicada',
+      specialties: ['Matemática Aplicada'],
+    };
+
+    const sExact = evaluateOpportunityMatch(user, exactOpp).score;
+    const sSub = evaluateOpportunityMatch(user, subareaOpp).score;
+    const sArea = evaluateOpportunityMatch(user, areaOnlyOpp).score;
+
+    assert.ok(sExact > sSub, `Esperado exact (${sExact}) > subarea (${sSub})`);
+    assert.ok(sSub > sArea, `Esperado subarea (${sSub}) > area (${sArea})`);
+
+    assert.equal(getNotificationMatchPriority(user, exactOpp), 3);
+    assert.equal(getNotificationMatchPriority(user, subareaOpp), 2);
+    assert.equal(getNotificationMatchPriority(user, areaOnlyOpp), 1);
   });
 
   it('avalia compatibilidade honestamente conforme completude do perfil', () => {

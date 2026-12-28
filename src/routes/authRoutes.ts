@@ -132,7 +132,7 @@ export function createAuthRouter() {
         ? (req.body.specialties as unknown[])
             .map((s) => String(s).trim().slice(0, 80))
             .filter(Boolean)
-            .slice(0, 30)
+            .slice(0, 100)
         : [];
       const preferredLanguage =
         typeof req.body?.preferredLanguage === 'string' && req.body.preferredLanguage.trim()

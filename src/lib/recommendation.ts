@@ -1,5 +1,7 @@
 import {
   BROAD_TRAINING_AREAS,
+  findTaxonomySpecialty,
+  findTaxonomySubarea,
   inferAreaAndSpecialtiesFromText,
   normalizeBroadArea,
 } from '../shared/constants.ts';
@@ -155,28 +157,79 @@ export function evaluateOpportunityMatch(
   const reasons: string[] = [];
   let score = 0;
 
-  // 1. Áreas de formação selecionadas
+  // 3-Tier Official Taxonomy Priority:
+  // Especialidade/Ofício exato (+42) -> Subárea (+26) -> Grande Área (+16)
+  const oppSpecsCanonical = [...(opp.specialties ?? []), ...oppInferred.specialties, ...(opp.interests ?? [])]
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const oppSpecsLower = new Set(oppSpecsCanonical.map((s) => s.toLowerCase()));
+  const oppCanonicalSpecIds = new Set(
+    oppSpecsCanonical
+      .map((s) => findTaxonomySpecialty(s)?.id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const oppSubareaIds = new Set<string>();
+  const oppSubareaLabelsById = new Map<string, string>();
+  for (const s of oppSpecsCanonical) {
+    const found = findTaxonomySpecialty(s);
+    if (found) {
+      oppSubareaIds.add(found.subareaId);
+      oppSubareaLabelsById.set(found.subareaId, found.subareaLabel);
+    }
+  }
+
+  // 1. Especialidade / Ofício exato (+42)
+  const matchedSpecialties = userSpecialties.filter((spec) => {
+    const lower = spec.toLowerCase();
+    const specTax = findTaxonomySpecialty(spec);
+    if (oppSpecsLower.has(lower)) return true;
+    if (specTax && oppCanonicalSpecIds.has(specTax.id)) return true;
+    if (specTax && oppText.includes(specTax.label.toLowerCase())) return true;
+    return oppText.includes(lower);
+  });
+
+  // 2. Subárea (+26): explicit notificationPreferences.subareas OR sibling specialty in same subárea
+  const userSubareaIds = new Set<string>();
+  const userSubareaLabels = user.notificationPreferences?.subareas ?? [];
+  for (const subLabel of userSubareaLabels) {
+    const subTax = findTaxonomySubarea(subLabel);
+    if (subTax) userSubareaIds.add(subTax.id);
+  }
+  for (const spec of userSpecialties) {
+    const specTax = findTaxonomySpecialty(spec);
+    if (specTax) userSubareaIds.add(specTax.subareaId);
+  }
+
+  const matchedSubareaLabels: string[] = [];
+  for (const subId of userSubareaIds) {
+    if (oppSubareaIds.has(subId)) {
+      matchedSubareaLabels.push(oppSubareaLabelsById.get(subId) ?? subId);
+    }
+  }
+  const hasExplicitSubareaTextMatch = userSubareaLabels.some((lbl) =>
+    oppText.includes(lbl.toLowerCase()),
+  );
+  const matchedSubarea = matchedSubareaLabels.length > 0 || hasExplicitSubareaTextMatch;
+
+  // 3. Grande Área (+16)
   const exactAreaMatch = userBroadAreas.some(
     (area) => area.toLowerCase() === oppInferred.area.toLowerCase(),
   );
-  if (exactAreaMatch) {
-    score += 36;
-    reasons.push(`alinha com a área "${oppInferred.area}"`);
-  }
 
-  // 2. Especialidades selecionadas
-  const oppSpecsLower = new Set(
-    [...(opp.specialties ?? []), ...oppInferred.specialties, ...(opp.interests ?? [])].map((s) =>
-      s.toLowerCase(),
-    ),
-  );
-  const matchedSpecialties = userSpecialties.filter(
-    (spec) =>
-      oppSpecsLower.has(spec.toLowerCase()) || oppText.includes(spec.toLowerCase()),
-  );
   if (matchedSpecialties.length > 0) {
-    score += 28;
-    reasons.push(`foca em ${matchedSpecialties.slice(0, 2).join(', ')}`);
+    score += 42;
+    reasons.push(`corresponde diretamente à especialidade ${matchedSpecialties.slice(0, 2).join(', ')}`);
+  }
+  if (matchedSubarea) {
+    score += 26;
+    if (matchedSpecialties.length === 0) {
+      const subDisplay = matchedSubareaLabels[0] ?? userSubareaLabels[0] ?? 'da sua área';
+      reasons.push(`alinha com a subárea "${subDisplay}"`);
+    }
+  }
+  if (exactAreaMatch) {
+    score += 16;
+    reasons.push(`alinha com a área "${oppInferred.area}"`);
   }
 
   // 3. Tipos de oportunidades desejados & objetivos
@@ -268,6 +321,7 @@ export function evaluateOpportunityMatch(
   const isAreaCompatible =
     userBroadAreas.length === 0 ||
     exactAreaMatch ||
+    matchedSubarea ||
     matchedSpecialties.length > 0 ||
     matchedCourse ||
     matchedSkills.length > 0;
@@ -277,7 +331,9 @@ export function evaluateOpportunityMatch(
   }
 
   const hasEnoughForEligibility =
-    isAreaCompatible && (exactAreaMatch || matchedSpecialties.length > 0) && score >= 40;
+    isAreaCompatible &&
+    (exactAreaMatch || matchedSubarea || matchedSpecialties.length > 0) &&
+    score >= 40;
   const hasRequirementsListed = (opp.requirements ?? []).length > 0;
   const canConfirmEligibility = hasEnoughForEligibility && hasRequirementsListed;
 

@@ -104,7 +104,9 @@ const OpportunityCardInner: React.FC<OpportunityCardProps> = ({
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [showTranslated, setShowTranslated] = useState(false);
+  const [showTranslated, setShowTranslated] = useState(
+    Boolean(opportunity.translatedTitlePt && opportunity.translatedDescriptionPt),
+  );
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
@@ -130,6 +132,12 @@ const OpportunityCardInner: React.FC<OpportunityCardProps> = ({
   useEffect(() => {
     setImgFailed(false);
   }, [opportunity.imageUrl]);
+
+  useEffect(() => {
+    if (opportunity.translatedTitlePt && opportunity.translatedDescriptionPt) {
+      setShowTranslated(true);
+    }
+  }, [opportunity.id, opportunity.translatedTitlePt, opportunity.translatedDescriptionPt]);
 
   const state = opportunity.verificationStatus;
   const isExpired = state === 'Expirada' || opportunity.status === 'Expirada';

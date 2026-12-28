@@ -251,8 +251,12 @@ export const NewsView: React.FC<NewsViewProps> = ({
       ) : (
         <div className="space-y-3">
           {filteredNews.map((article) => {
-            const title = cleanOpportunityTitle(article.title);
-            const summary = cleanOpportunityText(article.description);
+            const title = cleanOpportunityTitle(
+              article.translatedTitlePt || article.title,
+            );
+            const summary = cleanOpportunityText(
+              article.translatedDescriptionPt || article.description,
+            );
             const safeImg =
               !dataSaverMode && article.imageUrl
                 ? /^\/(?:api\/submissions\/\d+\/image|images\/[a-zA-Z0-9._-]+)$/.test(

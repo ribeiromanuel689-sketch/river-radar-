@@ -15,10 +15,17 @@ import {
 } from '../db/schema.ts';
 import {
   BROAD_TRAINING_AREAS,
+  findTaxonomySpecialty,
+  findTaxonomySubarea,
   inferAreaAndSpecialtiesFromText,
   normalizeBroadArea,
 } from '../shared/constants.ts';
 import { isDeadlineExpired } from './recommendation.ts';
+import {
+  isPortugueseText,
+  resolvePortugueseDisplayText,
+  translateNotificationTextToPortuguese,
+} from './translator.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -339,6 +346,108 @@ export interface NotificationPrefUserInput {
   notificationPreferences?: UserNotificationPreferences | null;
 }
 
+/**
+ * Returns notification taxonomy priority:
+ * 3 = Especialidade/Ofício exato
+ * 2 = Subárea (explícita ou derivada das especialidades escolhidas)
+ * 1 = Grande Área
+ * 0 = Sem correspondência
+ */
+export function getNotificationMatchPriority(
+  userRow: NotificationPrefUserInput,
+  item: NotifiableItemCandidate,
+): 0 | 1 | 2 | 3 {
+  const prefs = userRow.notificationPreferences;
+  const prefAreas = Array.isArray(prefs?.areas) ? prefs.areas : [];
+  const prefSubareas = Array.isArray(prefs?.subareas) ? prefs.subareas : [];
+  const prefSpecialties = Array.isArray(prefs?.specialties) ? prefs.specialties : [];
+
+  const userAreas = Array.from(
+    new Set(
+      (prefAreas.length > 0
+        ? prefAreas
+        : [...(userRow.areasOfInterest ?? []), ...(userRow.primaryArea ? [userRow.primaryArea] : [])]
+      )
+        .filter(Boolean)
+        .map((a) => normalizeBroadArea(a))
+        .filter((a) => (BROAD_TRAINING_AREAS as readonly string[]).includes(a)),
+    ),
+  );
+
+  const userSpecialties = Array.from(
+    new Set(
+      (prefSpecialties.length > 0
+        ? prefSpecialties
+        : [...(userRow.specialties ?? []), userRow.specialty ?? '', ...(userRow.interests ?? [])]
+      )
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
+
+  if (userAreas.length === 0 && prefSubareas.length === 0 && userSpecialties.length === 0) {
+    return 1;
+  }
+
+  const inferred =
+    item.area && (BROAD_TRAINING_AREAS as readonly string[]).includes(item.area)
+      ? { area: item.area, specialties: item.specialties ?? [] }
+      : inferAreaAndSpecialtiesFromText(
+          item.title,
+          item.description,
+          item.category,
+          item.interests ?? [],
+        );
+
+  const itemSpecsAll = [...(item.specialties ?? []), ...inferred.specialties, ...(item.interests ?? [])]
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const itemText = `${item.title} ${item.description} ${item.category} ${inferred.area} ${itemSpecsAll.join(' ')}`.toLowerCase();
+
+  const itemCanonicalSpecIds = new Set(
+    itemSpecsAll.map((s) => findTaxonomySpecialty(s)?.id).filter((id): id is string => Boolean(id)),
+  );
+  const itemSubareaIds = new Set(
+    itemSpecsAll
+      .map((s) => findTaxonomySpecialty(s)?.subareaId)
+      .filter((id): id is string => Boolean(id)),
+  );
+
+  // Priority 3: Especialidade / Ofício exato
+  const matchesSpecialty = userSpecialties.some((spec) => {
+    const lower = spec.toLowerCase();
+    const specTax = findTaxonomySpecialty(spec);
+    return (
+      itemSpecsAll.some((s) => s.toLowerCase() === lower) ||
+      (specTax ? itemCanonicalSpecIds.has(specTax.id) : false) ||
+      itemText.includes(lower) ||
+      (specTax ? itemText.includes(specTax.label.toLowerCase()) : false)
+    );
+  });
+  if (matchesSpecialty) return 3;
+
+  // Priority 2: Subárea (explicit or derived from selected specialties)
+  const userSubareaIds = new Set<string>();
+  for (const subLabel of prefSubareas) {
+    const subTax = findTaxonomySubarea(subLabel);
+    if (subTax) userSubareaIds.add(subTax.id);
+  }
+  for (const spec of userSpecialties) {
+    const specTax = findTaxonomySpecialty(spec);
+    if (specTax) userSubareaIds.add(specTax.subareaId);
+  }
+  const matchesSubarea =
+    Array.from(userSubareaIds).some((id) => itemSubareaIds.has(id)) ||
+    prefSubareas.some((lbl) => itemText.includes(lbl.toLowerCase()));
+  if (matchesSubarea) return 2;
+
+  // Priority 1: Grande Área
+  const matchesArea = userAreas.some((area) => area.toLowerCase() === inferred.area.toLowerCase());
+  if (matchesArea) return 1;
+
+  return 0;
+}
+
 export function doesItemMatchUserNotificationPrefs(
   userRow: NotificationPrefUserInput,
   item: NotifiableItemCandidate,
@@ -357,6 +466,7 @@ export function doesItemMatchUserNotificationPrefs(
     frequency: prefs?.frequency ?? 'imediata',
     categories: Array.isArray(prefs?.categories) ? prefs.categories : [],
     areas: Array.isArray(prefs?.areas) ? prefs.areas : [],
+    subareas: Array.isArray(prefs?.subareas) ? prefs.subareas : [],
     specialties: Array.isArray(prefs?.specialties) ? prefs.specialties : [],
     scopes: Array.isArray(prefs?.scopes) ? prefs.scopes : [],
     modalities: Array.isArray(prefs?.modalities) ? prefs.modalities : [],
@@ -404,59 +514,7 @@ export function doesItemMatchUserNotificationPrefs(
     return false;
   }
 
-  // Strict matching by user's saved broad areas and specialties (NO blanket Angola bypass!)
-  const userAreas = Array.from(
-    new Set(
-      (effective.areas.length > 0
-        ? effective.areas
-        : [...(userRow.areasOfInterest ?? []), ...(userRow.primaryArea ? [userRow.primaryArea] : [])]
-      )
-        .filter(Boolean)
-        .map((a) => normalizeBroadArea(a))
-        .filter((a) => (BROAD_TRAINING_AREAS as readonly string[]).includes(a)),
-    ),
-  );
-
-  const userSpecialties = Array.from(
-    new Set(
-      (effective.specialties.length > 0
-        ? effective.specialties
-        : [...(userRow.specialties ?? []), userRow.specialty ?? '', ...(userRow.interests ?? [])]
-      )
-        .map((s) => s.trim())
-        .filter(Boolean),
-    ),
-  );
-
-  if (userAreas.length > 0 || userSpecialties.length > 0) {
-    const inferred =
-      item.area && (BROAD_TRAINING_AREAS as readonly string[]).includes(item.area)
-        ? { area: item.area, specialties: item.specialties ?? [] }
-        : inferAreaAndSpecialtiesFromText(
-            item.title,
-            item.description,
-            item.category,
-            item.interests ?? [],
-          );
-
-    const itemText = `${item.title} ${item.description} ${item.category} ${inferred.area} ${(item.specialties ?? []).join(' ')} ${(inferred.specialties ?? []).join(' ')}`.toLowerCase();
-
-    const matchesArea = userAreas.some((area) => area.toLowerCase() === inferred.area.toLowerCase());
-    const matchesSpecialty = userSpecialties.some((spec) => {
-      const lower = spec.toLowerCase();
-      return (
-        inferred.specialties.some((s) => s.toLowerCase() === lower) ||
-        (item.specialties ?? []).some((s) => s.toLowerCase() === lower) ||
-        itemText.includes(lower)
-      );
-    });
-
-    if (!matchesArea && !matchesSpecialty) {
-      return false;
-    }
-  }
-
-  return true;
+  return getNotificationMatchPriority(userRow, item) > 0;
 }
 
 export async function dispatchPushAlertsForNewItem(item: {
@@ -464,6 +522,9 @@ export async function dispatchPushAlertsForNewItem(item: {
   itemType: string;
   title: string;
   description?: string;
+  language?: string | null;
+  translatedTitlePt?: string | null;
+  translatedDescriptionPt?: string | null;
   institution: string;
   category: string;
   area?: string;
@@ -494,14 +555,39 @@ export async function dispatchPushAlertsForNewItem(item: {
 
     if (rows.length === 0) return { sent: 0, failed: 0 };
 
+    // Always resolve Portuguese display text before delivering push notification to mobile devices
+    let display = resolvePortugueseDisplayText({
+      title: item.title,
+      description: item.description,
+      translatedTitlePt: item.translatedTitlePt,
+      translatedDescriptionPt: item.translatedDescriptionPt,
+    });
+
+    const needsTranslation =
+      !display.isTranslated &&
+      ((item.language && item.language !== 'pt') ||
+        !isPortugueseText(item.title, item.description || ''));
+
+    if (needsTranslation) {
+      const translated = await translateNotificationTextToPortuguese({
+        title: item.title,
+        body: (item.description || '').slice(0, 600),
+      });
+      display = {
+        title: translated.titlePt,
+        description: translated.bodyPt,
+        isTranslated: translated.titlePt !== item.title || translated.bodyPt !== (item.description || ''),
+      };
+    }
+
     const isInfo = item.itemType === 'important_info';
     const title = isInfo
       ? `River Radar · ${item.category}`
-      : `${item.category}: ${item.title.slice(0, 72)}`;
-    const summarySnippet = (item.description || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      : `${item.category}: ${display.title.slice(0, 72)}`;
+    const summarySnippet = (display.description || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     const body = summarySnippet
       ? `${item.institution} — ${summarySnippet}`
-      : `${item.title} (${item.institution})`;
+      : `${display.title} (${item.institution})`;
     const url = `/?opportunityId=${item.id}`;
 
     let sent = 0;
@@ -586,13 +672,17 @@ export async function sendBroadcastPushNotification(payload: {
     };
   }
 
+  const localized = isPortugueseText(payload.title, payload.body)
+    ? { titlePt: payload.title, bodyPt: payload.body }
+    : await translateNotificationTextToPortuguese({ title: payload.title, body: payload.body });
+
   let sent = 0;
   let failed = 0;
   let expired = 0;
   for (const sub of subs) {
     const res = await sendPushNotificationPayload(sub, {
-      title: payload.title,
-      body: payload.body,
+      title: localized.titlePt,
+      body: localized.bodyPt,
       url: payload.url || (payload.opportunityId ? `/?opportunityId=${payload.opportunityId}` : '/'),
       tag: payload.opportunityId ? `rr-opp-${payload.opportunityId}` : `rr-broadcast-${Date.now()}`,
       opportunityId: payload.opportunityId ?? null,

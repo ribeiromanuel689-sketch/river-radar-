@@ -32,7 +32,6 @@ import {
   Wifi,
   Zap,
 } from 'lucide-react';
-import { useBackHandler } from '../lib/backNavigation.ts';
 import { authFetch } from '../lib/firebase.ts';
 import {
   getActivePushSubscription,
@@ -57,7 +56,6 @@ import {
   SUPPORTED_LANGUAGES,
   USER_OBJECTIVES,
   normalizeBroadArea,
-  type BroadTrainingArea,
 } from '../shared/constants.ts';
 import { isSafeHttpUrl } from '../shared/sanitize.ts';
 import type {
@@ -72,6 +70,7 @@ import type {
   UserSkillRecord,
 } from '../types/riverRadar.ts';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { AreasTaxonomySelector } from './AreasTaxonomySelector.tsx';
 
 interface ProfileViewProps {
   activeSubView: AppView;
@@ -132,15 +131,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         ? [profile.specialty]
         : [],
   );
-  // Dedicated tab inside "Interesses e áreas" when user clicks one of the 11 training areas
-  const [selectedAreaTab, setSelectedAreaTab] = useState<BroadTrainingArea | null>(null);
-  const [customSpecialty, setCustomSpecialty] = useState('');
-
-  useBackHandler(
-    activeSubView === 'profile-areas-specialties' && selectedAreaTab !== null,
-    () => setSelectedAreaTab(null),
-    'profile-area-tab',
+  const [subareas, setSubareas] = useState<string[]>(
+    profile?.notificationPreferences?.subareas ?? [],
   );
+  const [customSpecialty, setCustomSpecialty] = useState('');
 
   const [preferredCategories, setPreferredCategories] = useState<string[]>(
     profile?.preferredCategories ?? [],
@@ -261,44 +255,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       deadlines: profile.notificationPreferences?.deadlines ?? true,
       categories: profile.notificationPreferences?.categories ?? [],
       areas: profile.notificationPreferences?.areas ?? [],
+      subareas: profile.notificationPreferences?.subareas ?? [],
       specialties: profile.notificationPreferences?.specialties ?? [],
       scopes: profile.notificationPreferences?.scopes ?? [],
       modalities: profile.notificationPreferences?.modalities ?? [],
     });
+    setSubareas(profile.notificationPreferences?.subareas ?? []);
     setPrivacyShareQualifications(profile.privacyShareQualifications);
     void getActivePushSubscription().then((sub) => setPushSubscribed(Boolean(sub)));
     void loadDocuments();
   }, [profile]);
 
-  // Reset area sub-tab when leaving the areas panel
-  useEffect(() => {
-    if (activeSubView !== 'profile-areas-specialties') {
-      setSelectedAreaTab(null);
-    }
-  }, [activeSubView]);
-
-  const activeAreaSpecialties = useMemo(() => {
-    if (!selectedAreaTab) return [];
-    const base = AREA_SPECIALTIES_MAP[selectedAreaTab] ?? [];
-    const dynamicFromDb = categories
-      .filter(
-        (c) =>
-          c.kind === 'specialty' &&
-          c.isActive &&
-          c.parentArea &&
-          normalizeBroadArea(c.parentArea) === selectedAreaTab,
-      )
-      .map((c) => c.name);
-    return Array.from(new Set([...base, ...dynamicFromDb]));
-  }, [selectedAreaTab, categories]);
-
-  const customSpecialtiesForSelectedTab = useMemo(() => {
-    if (!selectedAreaTab) return [];
+  const customSpecialtiesList = useMemo(() => {
     const allKnown = new Set(
       Object.values(AREA_SPECIALTIES_MAP).flat().map((s) => s.toLowerCase()),
     );
     return specialties.filter((s) => !allKnown.has(s.toLowerCase()));
-  }, [selectedAreaTab, specialties]);
+  }, [specialties]);
 
   if (!profile) {
     return (
@@ -415,7 +388,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     'profile-photo-bio': 'Foto de perfil & Biografia',
     'profile-personal': 'Dados e informações pessoais',
     'profile-primary-area': 'Área principal de formação',
-    'profile-areas-specialties': selectedAreaTab ? selectedAreaTab : 'Interesses e áreas',
+    'profile-areas-specialties': 'Interesses e áreas',
     'profile-opportunity-types': 'Tipos de oportunidade a priorizar',
     'profile-education': 'Formação',
     'profile-experience': 'Experiências',
@@ -465,17 +438,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {!isRootProfile ? (
           <button
             type="button"
-            onClick={() => {
-              if (activeSubView === 'profile-areas-specialties' && selectedAreaTab) {
-                setSelectedAreaTab(null);
-              } else {
-                onNavigate('profile');
-              }
-            }}
+            onClick={() => onNavigate('profile')}
             className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-[#F8FAFC] dark:bg-slate-800 px-3.5 py-2 text-xs font-semibold text-[#172B40] dark:text-slate-200 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>{activeSubView === 'profile-areas-specialties' && selectedAreaTab ? 'Áreas' : 'Perfil'}</span>
+            <span>Perfil</span>
           </button>
         ) : (
           <span className="w-10" />
@@ -904,200 +871,104 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* SUB-PANEL: INTERESSES E ÁREAS (11 AREAS → DEDICATED SPECIALTIES TAB/PANEL) */}
+      {/* SUB-PANEL: INTERESSES E ÁREAS (REUSABLE 3-LEVEL OFFICIAL TAXONOMY SELECTOR) */}
       {activeSubView === 'profile-areas-specialties' && (
         <div className="space-y-5">
-          {!selectedAreaTab ? (
-            <>
-              <p className="text-sm text-[#64748B] dark:text-slate-400">
-                Toque numa grande área de formação para abrir a aba com todas as suas
-                especialidades e interesses.
-              </p>
+          <p className="text-sm text-[#64748B] dark:text-slate-400">
+            Pesquisa ou navega pelas 11 grandes áreas, subáreas e especialidades / ofícios para
+            personalizar o teu feed e os alertas em tempo real.
+          </p>
 
-              <div className="space-y-2">
-                {BROAD_TRAINING_AREAS.map((area) => {
-                  const isActiveArea = areasOfInterest.includes(area);
-                  const areaSpecs = AREA_SPECIALTIES_MAP[area] ?? [];
-                  const chosenCount = areaSpecs.filter((s) => specialties.includes(s)).length;
-                  return (
-                    <button
-                      key={area}
-                      type="button"
-                      onClick={() => {
-                        setSelectedAreaTab(area);
-                        if (!areasOfInterest.includes(area)) {
-                          setAreasOfInterest((prev) => [...prev, area]);
-                        }
-                      }}
-                      className="w-full min-h-[56px] flex items-center justify-between gap-3 rounded-2xl bg-[#F8FAFC] dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 px-4 py-3 text-left transition-colors cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#172B40] dark:text-white">
-                          {area}
-                        </p>
-                        <p className="text-xs text-[#64748B] dark:text-slate-400">
-                          {chosenCount > 0
-                            ? `${chosenCount} de ${areaSpecs.length} especialidades selecionadas`
-                            : isActiveArea
-                              ? 'Área acompanhada'
-                              : `${areaSpecs.length} especialidades disponíveis`}
-                        </p>
-                      </div>
-                      <ChevronRight className="h-4.5 w-4.5 text-[#94A3B8] shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() =>
-                    persistUpdate(
-                      {
-                        areasOfInterest:
-                          areasOfInterest.length > 0 ? areasOfInterest : [primaryArea],
-                        specialties,
-                        specialty: specialties[0] || specialty,
-                        onboardingCompleted: true,
-                      },
-                      'Interesses e áreas guardados.',
-                    )
-                  }
-                  className="min-h-[44px] rounded-full bg-[#123D65] px-6 py-2.5 text-sm font-semibold text-white cursor-pointer"
-                >
-                  Guardar tudo
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="space-y-5">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm text-[#64748B] dark:text-slate-400">
-                  Selecione as especialidades e interesses desta área:
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const active = areasOfInterest.includes(selectedAreaTab);
-                    setAreasOfInterest(
-                      active
-                        ? areasOfInterest.filter((a) => a !== selectedAreaTab)
-                        : [...areasOfInterest, selectedAreaTab],
-                    );
-                  }}
-                  className={`min-h-[38px] rounded-full px-3.5 py-1 text-xs font-semibold cursor-pointer ${
-                    areasOfInterest.includes(selectedAreaTab)
-                      ? 'bg-[#2583C5]/15 text-[#123D65] dark:text-sky-300'
-                      : 'bg-[#F8FAFC] dark:bg-slate-800 text-[#64748B]'
-                  }`}
-                >
-                  {areasOfInterest.includes(selectedAreaTab)
-                    ? 'A seguir esta área'
-                    : 'Seguir esta área'}
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {activeAreaSpecialties.map((spec) => {
-                  const active = specialties.includes(spec);
-                  return (
-                    <button
-                      key={spec}
-                      type="button"
-                      onClick={() => {
-                        toggleInList(specialties, setSpecialties, spec);
-                        if (!active && !areasOfInterest.includes(selectedAreaTab)) {
-                          setAreasOfInterest((prev) => [...prev, selectedAreaTab]);
-                        }
-                      }}
-                      className={`w-full min-h-[48px] flex items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-left text-sm font-medium transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#123D65] text-white'
-                          : 'bg-[#F8FAFC] dark:bg-slate-900 text-[#172B40] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span>{spec}</span>
-                      {active && <Check className="h-4 w-4 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {customSpecialtiesForSelectedTab.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[#64748B]">
-                    Outras especialidades adicionadas por si:
-                  </p>
+          <AreasTaxonomySelector
+            selectedAreas={areasOfInterest}
+            selectedSubareas={subareas}
+            selectedSpecialties={specialties}
+            categories={categories}
+            backHandlerKey="profile-taxonomy"
+            onChange={({ areas, subareas: nextSubs, specialties: nextSpecs }) => {
+              setAreasOfInterest(areas);
+              setSubareas(nextSubs);
+              setSpecialties(nextSpecs);
+            }}
+            customSpecialtySlot={({ activeArea, activeSubarea }) => (
+              <div className="pt-3 border-t border-[#F1F5F9] dark:border-slate-800 space-y-2.5">
+                {customSpecialtiesList.length > 0 && (
                   <div className="flex flex-wrap gap-2">
-                    {customSpecialtiesForSelectedTab.map((spec) => (
+                    {customSpecialtiesList.map((spec) => (
                       <button
                         key={spec}
                         type="button"
                         onClick={() => toggleInList(specialties, setSpecialties, spec)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-[#123D65] px-3.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F4C81] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
                       >
                         <span>{spec}</span>
                         <Trash2 className="h-3 w-3 opacity-80" />
                       </button>
                     ))}
                   </div>
+                )}
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customSpecialty}
+                    onChange={(e) => setCustomSpecialty(e.target.value)}
+                    placeholder="Adicionar outra especialidade..."
+                    className={inputClass}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = customSpecialty.trim();
+                      if (!clean) return;
+                      if (!specialties.includes(clean)) {
+                        setSpecialties((prev) => [...prev, clean]);
+                      }
+                      if (activeArea && !areasOfInterest.includes(activeArea.label)) {
+                        setAreasOfInterest((prev) => [...prev, activeArea.label]);
+                      }
+                      if (activeSubarea && !subareas.includes(activeSubarea.label)) {
+                        setSubareas((prev) => [...prev, activeSubarea.label]);
+                      }
+                      setCustomSpecialty('');
+                    }}
+                    className="min-h-[46px] inline-flex items-center gap-1.5 rounded-xl bg-[#F8FAFC] dark:bg-slate-800 px-4 py-2 text-xs font-semibold text-[#0F4C81] dark:text-sky-300 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Adicionar</span>
+                  </button>
                 </div>
-              )}
-
-              {/* + Adicionar outra especialidade */}
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={customSpecialty}
-                  onChange={(e) => setCustomSpecialty(e.target.value)}
-                  placeholder="Adicionar outra especialidade..."
-                  className={inputClass}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const clean = customSpecialty.trim();
-                    if (!clean) return;
-                    if (!specialties.includes(clean)) {
-                      setSpecialties((prev) => [...prev, clean]);
-                    }
-                    if (!areasOfInterest.includes(selectedAreaTab)) {
-                      setAreasOfInterest((prev) => [...prev, selectedAreaTab]);
-                    }
-                    setCustomSpecialty('');
-                  }}
-                  className="min-h-[46px] inline-flex items-center gap-1.5 rounded-full bg-[#F8FAFC] dark:bg-slate-800 px-5 py-2 text-xs font-semibold text-[#123D65] dark:text-sky-300 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Adicionar</span>
-                </button>
               </div>
+            )}
+          />
 
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() =>
-                    persistUpdate(
-                      {
-                        areasOfInterest:
-                          areasOfInterest.length > 0 ? areasOfInterest : [selectedAreaTab],
-                        specialties,
-                        specialty: specialties[0] || specialty,
-                        onboardingCompleted: true,
-                      },
-                      `Especialidades de ${selectedAreaTab} guardadas.`,
-                    )
-                  }
-                  className="min-h-[44px] rounded-full bg-[#123D65] px-6 py-2.5 text-sm font-semibold text-white cursor-pointer"
-                >
-                  Guardar especialidades
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="flex justify-end pt-2 border-t border-[#F1F5F9] dark:border-slate-800">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                const nextAreas = areasOfInterest.length > 0 ? areasOfInterest : [primaryArea];
+                void persistUpdate(
+                  {
+                    areasOfInterest: nextAreas,
+                    specialties,
+                    specialty: specialties[0] || specialty,
+                    onboardingCompleted: true,
+                    notificationPreferences: {
+                      ...notifPrefs,
+                      areas: nextAreas,
+                      subareas,
+                      specialties,
+                    },
+                  },
+                  'Interesses, subáreas e especialidades guardados.',
+                );
+              }}
+              className="min-h-[44px] rounded-full bg-[#0F4C81] hover:bg-[#0c3e69] px-6 py-2.5 text-sm font-semibold text-white cursor-pointer transition-colors"
+            >
+              Guardar tudo
+            </button>
+          </div>
         </div>
       )}
 

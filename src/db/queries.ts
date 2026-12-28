@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   auditLogs,
@@ -26,7 +26,11 @@ import {
   cleanOpportunityTitle,
   isSafeHttpUrl,
 } from '../shared/sanitize.ts';
-import { detectContentLanguage } from '../lib/translator.ts';
+import {
+  detectContentLanguage,
+  resolvePortugueseDisplayText,
+  translateOpportunityToPortuguese,
+} from '../lib/translator.ts';
 import {
   dispatchPushAlertsForNewItem,
   doesItemMatchUserNotificationPrefs,
@@ -218,7 +222,7 @@ export async function updateUserProfile(
         new Set(
           payload.specialties.map((s) => String(s).trim().slice(0, 80)).filter(Boolean),
         ),
-      ).slice(0, 40);
+      ).slice(0, 100);
     }
     if (Array.isArray(payload.preferredCategories)) {
       updateData.preferredCategories = Array.from(
@@ -318,6 +322,7 @@ export async function updateUserProfile(
         frequency: 'imediata' as const,
         categories: [],
         areas: [],
+        subareas: [],
         specialties: [],
         scopes: [],
         modalities: [],
@@ -338,10 +343,13 @@ export async function updateUserProfile(
           ? np.categories.map((c) => String(c).slice(0, 80)).slice(0, 20)
           : current.categories,
         areas: Array.isArray(np.areas)
-          ? np.areas.map((a) => normalizeBroadArea(String(a))).slice(0, 15)
+          ? Array.from(new Set(np.areas.map((a) => normalizeBroadArea(String(a))).filter(Boolean))).slice(0, 15)
           : current.areas ?? [],
+        subareas: Array.isArray(np.subareas)
+          ? Array.from(new Set(np.subareas.map((s) => String(s).trim().slice(0, 80)).filter(Boolean))).slice(0, 40)
+          : current.subareas ?? [],
         specialties: Array.isArray(np.specialties)
-          ? np.specialties.map((s) => String(s).slice(0, 80)).slice(0, 40)
+          ? Array.from(new Set(np.specialties.map((s) => String(s).trim().slice(0, 80)).filter(Boolean))).slice(0, 100)
           : current.specialties ?? [],
         scopes: Array.isArray(np.scopes)
           ? np.scopes.map((s) => String(s).slice(0, 40)).slice(0, 10)
@@ -666,6 +674,9 @@ export async function listNotificationsForUser(userId: number) {
         verificationStatus: opportunities.verificationStatus,
         opportunityTitle: opportunities.title,
         opportunitySummary: opportunities.description,
+        opportunityLanguage: opportunities.language,
+        opportunityTranslatedTitlePt: opportunities.translatedTitlePt,
+        opportunityTranslatedDescriptionPt: opportunities.translatedDescriptionPt,
       })
       .from(notifications)
       .leftJoin(opportunities, eq(notifications.opportunityId, opportunities.id))
@@ -720,6 +731,20 @@ export async function listNotificationsForUser(userId: number) {
         seenOpportunityIds.add(r.opportunityId);
       }
 
+      const localizedOpp = resolvePortugueseDisplayText({
+        title: r.opportunityTitle ?? r.title,
+        description: r.opportunitySummary ?? r.message,
+        translatedTitlePt: r.opportunityTranslatedTitlePt,
+        translatedDescriptionPt: r.opportunityTranslatedDescriptionPt,
+      });
+
+      const localizedMessage =
+        localizedOpp.isTranslated &&
+        (r.type === 'new_opportunity' || r.type === 'important_info') &&
+        r.institution
+          ? `${localizedOpp.title} (${r.institution}) — ${r.verificationStatus ?? 'Confirmada'}.`
+          : r.message;
+
       filtered.push({
         id: r.id,
         userId: r.userId,
@@ -728,7 +753,7 @@ export async function listNotificationsForUser(userId: number) {
           | 'opportunity'
           | 'important_info',
         title: r.title,
-        message: r.message,
+        message: localizedMessage,
         type: r.type,
         isRead: r.stateIsRead !== null && r.stateIsRead !== undefined ? r.stateIsRead : r.notifIsRead,
         isHidden: false,
@@ -741,8 +766,11 @@ export async function listNotificationsForUser(userId: number) {
         sourceUrl: r.sourceUrl ?? null,
         deadline: r.deadline ?? null,
         verificationStatus: r.verificationStatus ?? null,
-        opportunityTitle: r.opportunityTitle ?? null,
-        opportunitySummary: r.opportunitySummary ?? null,
+        language: r.opportunityLanguage ?? null,
+        translatedTitlePt: r.opportunityTranslatedTitlePt ?? null,
+        translatedDescriptionPt: r.opportunityTranslatedDescriptionPt ?? null,
+        opportunityTitle: localizedOpp.title,
+        opportunitySummary: localizedOpp.description,
       });
 
       if (filtered.length >= 50) break;
@@ -953,6 +981,29 @@ export async function createOpportunityAdmin(
         ? payload.specialties.map((s) => String(s).trim()).filter(Boolean).slice(0, 20)
         : inferredTax.specialties;
 
+    // Automatically translate foreign-language items into Portuguese BEFORE saving & sending notifications
+    let translatedFields: {
+      titlePt: string;
+      descriptionPt: string;
+      requirementsPt: string[];
+      benefitsPt: string[];
+    } | null = null;
+    if (detectedLanguage !== 'pt' && process.env['GEMINI_API_KEY']) {
+      try {
+        translatedFields = await translateOpportunityToPortuguese({
+          title: cleanTitle,
+          description: cleanDescription,
+          requirements: payload.requirements ?? [],
+          benefits: payload.benefits ?? [],
+        });
+      } catch (translateErr) {
+        console.warn(
+          'Auto-translation skipped during creation (will retry in background):',
+          translateErr instanceof Error ? translateErr.message : translateErr,
+        );
+      }
+    }
+
     const created = await db
       .insert(opportunities)
       .values({
@@ -988,6 +1039,11 @@ export async function createOpportunityAdmin(
         sourceChannel: payload.sourceChannel,
         contentHash,
         language: detectedLanguage,
+        translatedTitlePt: translatedFields?.titlePt ?? null,
+        translatedDescriptionPt: translatedFields?.descriptionPt ?? null,
+        translatedRequirementsPt: translatedFields?.requirementsPt ?? [],
+        translatedBenefitsPt: translatedFields?.benefitsPt ?? [],
+        translatedAt: translatedFields ? new Date() : null,
         imageUrl: payload.imageUrl
           ? /^\/(?:api\/submissions\/\d+\/image|images\/[a-zA-Z0-9._-]+)$/.test(payload.imageUrl.trim())
             ? payload.imageUrl.trim()
@@ -1000,6 +1056,12 @@ export async function createOpportunityAdmin(
       .returning();
 
     const opp = created[0];
+    const displayPt = resolvePortugueseDisplayText({
+      title: opp.title,
+      description: opp.description,
+      translatedTitlePt: opp.translatedTitlePt,
+      translatedDescriptionPt: opp.translatedDescriptionPt,
+    });
 
     await db.insert(notifications).values({
       userId: null,
@@ -1008,7 +1070,7 @@ export async function createOpportunityAdmin(
         itemType === 'important_info'
           ? `Informação importante: ${opp.category}`
           : `Nova oportunidade: ${opp.category}`,
-      message: `${opp.title} (${opp.institution}) — ${opp.verificationStatus}.`,
+      message: `${displayPt.title} (${opp.institution}) — ${opp.verificationStatus}.`,
       type: itemType === 'important_info' ? 'important_info' : 'new_opportunity',
       itemType,
     });
@@ -1018,6 +1080,9 @@ export async function createOpportunityAdmin(
       itemType: opp.itemType,
       title: opp.title,
       description: opp.description,
+      language: opp.language,
+      translatedTitlePt: opp.translatedTitlePt,
+      translatedDescriptionPt: opp.translatedDescriptionPt,
       institution: opp.institution,
       category: opp.category,
       area: opp.area,
@@ -1804,6 +1869,70 @@ export async function saveOpportunityTranslation(
     .returning();
   invalidateOpportunityCaches();
   return res[0] ?? null;
+}
+
+let isBackfillingTranslations = false;
+
+export async function backfillUntranslatedOpportunities(batchSize = 5): Promise<number> {
+  if (isBackfillingTranslations || !process.env['GEMINI_API_KEY']) {
+    return 0;
+  }
+  isBackfillingTranslations = true;
+  let translatedCount = 0;
+  try {
+    const candidates = await db
+      .select()
+      .from(opportunities)
+      .where(
+        and(
+          isNull(opportunities.translatedTitlePt),
+          ne(opportunities.language, 'pt'),
+          ne(opportunities.verificationStatus, 'Suspeita ou rejeitada'),
+        ),
+      )
+      .orderBy(desc(opportunities.createdAt))
+      .limit(Math.max(1, Math.min(batchSize, 12)));
+
+    for (const item of candidates) {
+      if (isDeadlineExpired(item.deadline, item.verificationStatus)) continue;
+      try {
+        const translated = await translateOpportunityToPortuguese({
+          title: item.title,
+          description: item.description,
+          requirements: item.requirements ?? [],
+          benefits: item.benefits ?? [],
+        });
+        await saveOpportunityTranslation(item.id, translated);
+        await db
+          .update(notifications)
+          .set({
+            message: `${translated.titlePt} (${item.institution}) — ${item.verificationStatus}.`,
+          })
+          .where(
+            and(
+              eq(notifications.opportunityId, item.id),
+              or(eq(notifications.type, 'new_opportunity'), eq(notifications.type, 'important_info')),
+            ),
+          );
+        translatedCount += 1;
+        // Polite delay to avoid spiking rate limits
+        await new Promise((resolve) => setTimeout(resolve, 650));
+      } catch (err) {
+        console.warn(
+          `Background translation deferred for opportunity #${item.id}:`,
+          err instanceof Error ? err.message : err,
+        );
+        // Stop current batch on quota/rate errors so next cycle retries cleanly
+        break;
+      }
+    }
+    return translatedCount;
+  } catch (err) {
+    console.error('Backfill untranslated opportunities failed:', err);
+    return translatedCount;
+  } finally {
+    isBackfillingTranslations = false;
+  }
 }
 
 export async function recordUserFeedback(

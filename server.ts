@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
+import { backfillUntranslatedOpportunities } from './src/db/queries.ts';
 import { ensureRealOpportunitiesPopulated, runAutomatedCollection } from './src/lib/collector.ts';
 import { createRateLimiter, getClientIp } from './src/lib/security.ts';
 import { dispatchDueLiveSessionReminders } from './src/lib/web-push.ts';
@@ -320,6 +321,7 @@ async function startServer() {
   setInterval(async () => {
     try {
       await runAutomatedCollection(undefined, { skipRecentMinutes: 8 });
+      await backfillUntranslatedOpportunities(5);
     } catch (err) {
       console.error('Background collection cycle error:', err);
     }
@@ -341,6 +343,13 @@ async function startServer() {
     console.log(`River Radar server listening on http://0.0.0.0:${PORT}`);
     void ensureRealOpportunitiesPopulated()
       .then(() => prewarmPublicOpportunityCache())
+      .then(() => {
+        setTimeout(() => {
+          void backfillUntranslatedOpportunities(6).catch((err) =>
+            console.warn('Initial translation backfill skipped:', err),
+          );
+        }, 8000);
+      })
       .catch((err) => console.error('Startup warm-up failed:', err));
   });
 }

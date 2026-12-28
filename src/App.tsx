@@ -61,6 +61,8 @@ import {
   OPPORTUNITY_CATEGORIES,
   OPPORTUNITY_MODALITIES,
   OPPORTUNITY_SCOPES,
+  findTaxonomySpecialty,
+  findTaxonomySubarea,
   normalizeBroadArea,
 } from './shared/constants.ts';
 import type {
@@ -307,6 +309,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [areaFilter, setAreaFilter] = useState<string>('Todas');
   const [specialtyFilter, setSpecialtyFilter] = useState<string>('Todas');
+  const [selectedAreasFilter, setSelectedAreasFilter] = useState<string[]>([]);
+  const [selectedSubareasFilter, setSelectedSubareasFilter] = useState<string[]>([]);
+  const [selectedSpecialtiesFilter, setSelectedSpecialtiesFilter] = useState<string[]>([]);
   const [topicFilter, setTopicFilter] = useState<string>('Todos');
   const [scopeFilter, setScopeFilter] = useState<string>('Todos');
   const [categoryFilter, setCategoryFilter] = useState<string>('Todas');
@@ -1455,15 +1460,57 @@ export default function App() {
       if (scopeFilter !== 'Todos' && opp.scope !== scopeFilter) {
         return false;
       }
-      if (areaFilter !== 'Todas') {
+      const effectiveAreas =
+        selectedAreasFilter.length > 0
+          ? selectedAreasFilter
+          : areaFilter !== 'Todas'
+            ? [areaFilter]
+            : [];
+      const effectiveSubareas = selectedSubareasFilter;
+      const effectiveSpecialties =
+        selectedSpecialtiesFilter.length > 0
+          ? selectedSpecialtiesFilter
+          : specialtyFilter !== 'Todas'
+            ? [specialtyFilter]
+            : [];
+
+      if (
+        effectiveAreas.length > 0 ||
+        effectiveSubareas.length > 0 ||
+        effectiveSpecialties.length > 0
+      ) {
         const oppAreaNorm = opp.area ? normalizeBroadArea(opp.area) : '';
-        if (oppAreaNorm !== areaFilter) return false;
-      }
-      if (specialtyFilter !== 'Todas') {
-        const spLower = specialtyFilter.toLowerCase();
-        const hasSpec = (opp.specialties ?? []).some((s) => s.toLowerCase() === spLower);
+        const oppSpecsLower = (opp.specialties ?? []).map((s) => s.toLowerCase());
         const hay = `${opp.title} ${opp.description} ${opp.interests.join(' ')}`.toLowerCase();
-        if (!hasSpec && !hay.includes(spLower)) return false;
+
+        const matchesExactSpecialty =
+          effectiveSpecialties.length > 0 &&
+          effectiveSpecialties.some((sp) => {
+            const spLower = sp.toLowerCase();
+            return oppSpecsLower.includes(spLower) || hay.includes(spLower);
+          });
+
+        const matchesSubarea =
+          effectiveSubareas.length > 0 &&
+          effectiveSubareas.some((subLabel) => {
+            const subObj = findTaxonomySubarea(subLabel);
+            if (!subObj) return hay.includes(subLabel.toLowerCase());
+            const subSpecSet = new Set(subObj.specialties.map((sp) => sp.label.toLowerCase()));
+            const specHit = (opp.specialties ?? []).some((s) => {
+              const found = findTaxonomySpecialty(s);
+              return (
+                subSpecSet.has(s.toLowerCase()) ||
+                (found ? found.subareaId === subObj.id : false)
+              );
+            });
+            return specHit || hay.includes(subObj.label.toLowerCase());
+          });
+
+        const matchesArea =
+          effectiveAreas.length > 0 && effectiveAreas.includes(oppAreaNorm);
+
+        // Priority OR match across selected specialties -> subareas -> broad areas
+        if (!matchesExactSpecialty && !matchesSubarea && !matchesArea) return false;
       }
       if (categoryFilter !== 'Todas' && opp.category !== categoryFilter) {
         return false;
@@ -1514,6 +1561,9 @@ export default function App() {
     scopeFilter,
     areaFilter,
     specialtyFilter,
+    selectedAreasFilter,
+    selectedSubareasFilter,
+    selectedSpecialtiesFilter,
     categoryFilter,
     provinceFilter,
     topicFilter,
@@ -1538,8 +1588,13 @@ export default function App() {
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;
-    if (areaFilter !== 'Todas') count += 1;
-    if (specialtyFilter !== 'Todas') count += 1;
+    if (selectedAreasFilter.length > 0 || areaFilter !== 'Todas') {
+      count += Math.max(1, selectedAreasFilter.length);
+    }
+    if (selectedSubareasFilter.length > 0) count += selectedSubareasFilter.length;
+    if (selectedSpecialtiesFilter.length > 0 || specialtyFilter !== 'Todas') {
+      count += Math.max(1, selectedSpecialtiesFilter.length);
+    }
     if (topicFilter !== 'Todos') count += 1;
     if (scopeFilter !== 'Todos') count += 1;
     if (categoryFilter !== 'Todas') count += 1;
@@ -1551,6 +1606,9 @@ export default function App() {
   }, [
     areaFilter,
     specialtyFilter,
+    selectedAreasFilter,
+    selectedSubareasFilter,
+    selectedSpecialtiesFilter,
     topicFilter,
     scopeFilter,
     categoryFilter,
@@ -1731,6 +1789,9 @@ export default function App() {
     setSearchQuery('');
     setAreaFilter('Todas');
     setSpecialtyFilter('Todas');
+    setSelectedAreasFilter([]);
+    setSelectedSubareasFilter([]);
+    setSelectedSpecialtiesFilter([]);
     setTopicFilter('Todos');
     setScopeFilter('Todos');
     setCategoryFilter('Todas');
@@ -2355,8 +2416,12 @@ export default function App() {
                 aria-label="Filtrar por área de formação"
                 value={areaFilter}
                 onChange={(e) => {
-                  setAreaFilter(e.target.value);
+                  const nextArea = e.target.value;
+                  setAreaFilter(nextArea);
                   setSpecialtyFilter('Todas');
+                  setSelectedAreasFilter(nextArea !== 'Todas' ? [nextArea] : []);
+                  setSelectedSubareasFilter([]);
+                  setSelectedSpecialtiesFilter([]);
                 }}
                 className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 max-w-[230px]"
               >
@@ -2762,9 +2827,25 @@ export default function App() {
             open={filtersSheetOpen}
             onClose={() => setFiltersSheetOpen(false)}
             areaFilter={areaFilter}
-            onAreaChange={setAreaFilter}
+            onAreaChange={(area) => {
+              setAreaFilter(area);
+              setSelectedAreasFilter(area !== 'Todas' ? [area] : []);
+            }}
             specialtyFilter={specialtyFilter}
-            onSpecialtyChange={setSpecialtyFilter}
+            onSpecialtyChange={(sp) => {
+              setSpecialtyFilter(sp);
+              setSelectedSpecialtiesFilter(sp !== 'Todas' ? [sp] : []);
+            }}
+            selectedAreasFilter={selectedAreasFilter}
+            selectedSubareasFilter={selectedSubareasFilter}
+            selectedSpecialtiesFilter={selectedSpecialtiesFilter}
+            onTaxonomyFilterChange={({ areas, subareas, specialties }) => {
+              setSelectedAreasFilter(areas);
+              setSelectedSubareasFilter(subareas);
+              setSelectedSpecialtiesFilter(specialties);
+              setAreaFilter(areas.length === 1 ? areas[0] : 'Todas');
+              setSpecialtyFilter(specialties.length === 1 ? specialties[0] : 'Todas');
+            }}
             topicFilter={topicFilter}
             onTopicChange={setTopicFilter}
             scopeFilter={scopeFilter}

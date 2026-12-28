@@ -1,14 +1,13 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Check, RotateCcw, Sparkles, Wifi, X } from 'lucide-react';
 import {
   ANGOLA_PROVINCES,
-  BROAD_TRAINING_AREAS,
   HOME_FILTER_TOPICS,
   OPPORTUNITY_MODALITIES,
   OPPORTUNITY_SCOPES,
-  getSpecialtiesForAreas,
 } from '../shared/constants.ts';
 import type { CategoryConfig, OpportunitySortOrder } from '../types/riverRadar.ts';
+import { AreasTaxonomySelector } from './AreasTaxonomySelector.tsx';
 
 interface FiltersBottomSheetProps {
   open: boolean;
@@ -17,6 +16,14 @@ interface FiltersBottomSheetProps {
   onAreaChange: (area: string) => void;
   specialtyFilter: string;
   onSpecialtyChange: (specialty: string) => void;
+  selectedAreasFilter?: string[];
+  selectedSubareasFilter?: string[];
+  selectedSpecialtiesFilter?: string[];
+  onTaxonomyFilterChange?: (next: {
+    areas: string[];
+    subareas: string[];
+    specialties: string[];
+  }) => void;
   topicFilter: string;
   onTopicChange: (topic: string) => void;
   scopeFilter: string;
@@ -47,6 +54,10 @@ export const FiltersBottomSheet: React.FC<FiltersBottomSheetProps> = ({
   onAreaChange,
   specialtyFilter,
   onSpecialtyChange,
+  selectedAreasFilter,
+  selectedSubareasFilter,
+  selectedSpecialtiesFilter,
+  onTaxonomyFilterChange,
   topicFilter,
   onTopicChange,
   scopeFilter,
@@ -69,21 +80,11 @@ export const FiltersBottomSheet: React.FC<FiltersBottomSheetProps> = ({
   onClearAll,
   totalResults,
 }) => {
-  const specialtyOptions = useMemo(() => {
-    const targetAreas =
-      areaFilter !== 'Todas' ? [areaFilter] : [...BROAD_TRAINING_AREAS];
-    const base = getSpecialtiesForAreas(targetAreas);
-    const dynamic = categories
-      .filter(
-        (c) =>
-          c.kind === 'specialty' &&
-          c.isActive &&
-          (areaFilter === 'Todas' ||
-            (c.parentArea && c.parentArea.toLowerCase() === areaFilter.toLowerCase())),
-      )
-      .map((c) => c.name);
-    return Array.from(new Set([...base, ...dynamic]));
-  }, [areaFilter, categories]);
+  const effectiveSelectedAreas =
+    selectedAreasFilter ?? (areaFilter !== 'Todas' ? [areaFilter] : []);
+  const effectiveSelectedSubareas = selectedSubareasFilter ?? [];
+  const effectiveSelectedSpecialties =
+    selectedSpecialtiesFilter ?? (specialtyFilter !== 'Todas' ? [specialtyFilter] : []);
 
   if (!open) return null;
 
@@ -145,46 +146,28 @@ export const FiltersBottomSheet: React.FC<FiltersBottomSheetProps> = ({
             </div>
           </div>
 
-          {/* Broad Training Area & Specialty */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400 mb-1.5">
-                Área de formação
-              </label>
-              <select
-                value={areaFilter}
-                onChange={(e) => {
-                  onAreaChange(e.target.value);
-                  onSpecialtyChange('Todas');
-                }}
-                className="w-full min-h-[42px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 px-3 py-2 text-xs font-medium text-[#172B40] dark:text-slate-100"
-              >
-                <option value="Todas">Todas as 11 áreas</option>
-                {BROAD_TRAINING_AREAS.map((area) => (
-                  <option key={area} value={area}>
-                    {area}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#64748B] dark:text-slate-400 mb-1.5">
-                Especialidade
-              </label>
-              <select
-                value={specialtyFilter}
-                onChange={(e) => onSpecialtyChange(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 px-3 py-2 text-xs font-medium text-[#172B40] dark:text-slate-100"
-              >
-                <option value="Todas">Todas as especialidades</option>
-                {specialtyOptions.map((sp) => (
-                  <option key={sp} value={sp}>
-                    {sp}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Official 3-Level Area, Subarea & Specialty Selector */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#0F4C81] dark:text-sky-300">
+              Áreas, subáreas e especialidades / ofícios
+            </p>
+            <AreasTaxonomySelector
+              compact
+              selectedAreas={effectiveSelectedAreas}
+              selectedSubareas={effectiveSelectedSubareas}
+              selectedSpecialties={effectiveSelectedSpecialties}
+              categories={categories}
+              maxListHeightClass="max-h-60"
+              backHandlerKey="filters-taxonomy"
+              onChange={(next) => {
+                if (onTaxonomyFilterChange) {
+                  onTaxonomyFilterChange(next);
+                } else {
+                  onAreaChange(next.areas[0] ?? 'Todas');
+                  onSpecialtyChange(next.specialties[0] ?? 'Todas');
+                }
+              }}
+            />
           </div>
 
           {/* Geographic Scope */}

@@ -28,6 +28,7 @@ export interface UserNotificationPreferences {
   frequency?: 'imediata' | 'diaria' | 'semanal';
   categories: string[];
   areas?: string[];
+  subareas?: string[];
   specialties?: string[];
   scopes?: string[];
   modalities?: string[];
@@ -251,6 +252,9 @@ export interface NotificationItem {
   sourceUrl?: string | null;
   deadline?: string | null;
   verificationStatus?: string | null;
+  language?: string | null;
+  translatedTitlePt?: string | null;
+  translatedDescriptionPt?: string | null;
   opportunityTitle?: string | null;
   opportunitySummary?: string | null;
 }

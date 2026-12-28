@@ -1,3 +1,10 @@
+import {
+  findTaxonomyArea,
+  getSpecialtiesByAreaLabel,
+} from './taxonomy.ts';
+
+export * from './taxonomy.ts';
+
 export const OPPORTUNITY_CATEGORIES = [
   'Bolsas de estudo',
   'Estágios profissionais e curriculares',
@@ -97,81 +104,13 @@ export type BroadTrainingArea = (typeof BROAD_TRAINING_AREAS)[number];
 
 export const ACTING_AREAS = BROAD_TRAINING_AREAS;
 
-export const AREA_SPECIALTIES_MAP: Record<BroadTrainingArea, readonly string[]> = {
-  'Ciências Exatas, Engenharias e Tecnologia': [
-    'Engenharia Informática',
-    'Programação',
-    'Inteligência Artificial',
-    'Redes',
-    'Cibersegurança',
-    'Telecomunicações',
-  ],
-  'Ciências da Saúde': [
-    'Medicina',
-    'Enfermagem',
-    'Farmácia',
-    'Análises Clínicas',
-    'Fisioterapia',
-  ],
-  'Ciências Sociais, Gestão e Direito': [
-    'Direito',
-    'Economia',
-    'Gestão',
-    'Contabilidade',
-    'Recursos Humanos',
-  ],
-  'Ciências Humanas, Artes e Educação': [
-    'Pedagogia',
-    'História',
-    'Geografia',
-    'Línguas',
-    'Filosofia',
-  ],
-  'Ciências Agrárias e Biológicas': [
-    'Agronomia',
-    'Veterinária',
-    'Biologia',
-    'Gestão Ambiental',
-  ],
-  'Comunicação, Marketing e Mídias Digitais': [
-    'Jornalismo',
-    'Marketing',
-    'Publicidade',
-    'Design',
-    'Audiovisual',
-  ],
-  'Turismo, Hotelaria e Restauração': [
-    'Hotelaria',
-    'Gastronomia',
-    'Turismo',
-    'Organização de Eventos',
-  ],
-  'Segurança, Defesa e Serviços Públicos': [
-    'Ciências Policiais',
-    'Criminologia',
-    'Proteção Civil',
-    'Segurança no Trabalho',
-  ],
-  'Logística, Transportes e Comércio Internacional': [
-    'Comércio Exterior',
-    'Gestão Logística',
-    'Gestão Portuária',
-    'Transportes',
-  ],
-  'Estética, Bem-estar e Desporto': [
-    'Educação Física',
-    'Estética',
-    'Cosmética',
-    'Massoterapia',
-  ],
-  'Indústria, Construção e Manutenção': [
-    'Eletricidade',
-    'Mecânica',
-    'Soldadura',
-    'Refrigeração',
-    'Construção Civil',
-  ],
-};
+export const AREA_SPECIALTIES_MAP: Record<BroadTrainingArea, readonly string[]> = (() => {
+  const result = {} as Record<BroadTrainingArea, readonly string[]>;
+  for (const area of BROAD_TRAINING_AREAS) {
+    result[area] = getSpecialtiesByAreaLabel(area);
+  }
+  return result;
+})();
 
 export const LEGACY_AREA_TO_BROAD_AREA: Record<string, BroadTrainingArea> = {
   Informática: 'Ciências Exatas, Engenharias e Tecnologia',
@@ -198,6 +137,8 @@ export function normalizeBroadArea(value: string): string {
   if ((BROAD_TRAINING_AREAS as readonly string[]).includes(trimmed)) {
     return trimmed;
   }
+  const byTax = findTaxonomyArea(trimmed);
+  if (byTax) return byTax.label;
   const direct = LEGACY_AREA_TO_BROAD_AREA[trimmed];
   if (direct) return direct;
   const lower = trimmed.toLowerCase();
@@ -213,10 +154,8 @@ export function normalizeBroadArea(value: string): string {
 export function getSpecialtiesForAreas(areas: string[]): string[] {
   const set = new Set<string>();
   for (const area of areas) {
-    const specs = AREA_SPECIALTIES_MAP[area as BroadTrainingArea];
-    if (specs) {
-      for (const spec of specs) set.add(spec);
-    }
+    const specs = getSpecialtiesByAreaLabel(area);
+    for (const spec of specs) set.add(spec);
   }
   return Array.from(set);
 }
@@ -231,11 +170,13 @@ const AREA_KEYWORD_RULES: Array<{
     areaRe:
       /\b(saúde|medicina|médic|enfermagem|enfermeir|farmácia|farmac|clínica|análises clínicas|fisioterapia|hospital|biomed|epidemiolog|nutrição|health|medical|nursing)\b/i,
     specialtyRules: [
-      { name: 'Medicina', re: /\b(medicina|médic|cirurgia|clínico|medical|doctor)\b/i },
+      { name: 'Medicina Geral', re: /\b(medicina|médic|cirurgia|clínico|medical|doctor)\b/i },
       { name: 'Enfermagem', re: /\b(enfermagem|enfermeir|nursing|nurse)\b/i },
       { name: 'Farmácia', re: /\b(farmácia|farmacêutic|pharmacy|pharma)\b/i },
       { name: 'Análises Clínicas', re: /\b(análises clínicas|laboratório clínico|hematologia|diagnóstico)\b/i },
       { name: 'Fisioterapia', re: /\b(fisioterapia|reabilitação|physiotherapy)\b/i },
+      { name: 'Nutrição e Dietética', re: /\b(nutrição|dietética|nutricionista)\b/i },
+      { name: 'Psicologia Clínica', re: /\b(psicologia|psicólog)\b/i },
     ],
   },
   {
@@ -243,10 +184,11 @@ const AREA_KEYWORD_RULES: Array<{
     areaRe:
       /\b(direito|jurídic|advocacia|economia|económ|gestão|administração|finanças|contabilidade|auditoria|recursos humanos|rh|empreendedorismo|negócios|business|management|finance|law|legal|mba)\b/i,
     specialtyRules: [
-      { name: 'Direito', re: /\b(direito|jurídic|advocacia|legal|law|tribunal)\b/i },
+      { name: 'Direito Petrolífero e Ambiental', re: /\b(direito petrolífero|direito ambiental|oil and gas law)\b/i },
+      { name: 'Direito Civil', re: /\b(direito|jurídic|advocacia|legal|law|tribunal)\b/i },
       { name: 'Economia', re: /\b(economia|económ|macroeconom|microeconom|financeir|economics)\b/i },
-      { name: 'Gestão', re: /\b(gestão|administração|management|empreendedor|liderança|business|startup)\b/i },
-      { name: 'Contabilidade', re: /\b(contabilidade|auditoria|fiscal|accounting|audit)\b/i },
+      { name: 'Gestão de Empresas', re: /\b(gestão|administração|management|empreendedor|liderança|business|startup)\b/i },
+      { name: 'Contabilidade e Auditoria', re: /\b(contabilidade|auditoria|fiscal|accounting|audit)\b/i },
       { name: 'Recursos Humanos', re: /\b(recursos humanos|recrutamento|talentos|human resources|hr)\b/i },
     ],
   },
@@ -256,7 +198,7 @@ const AREA_KEYWORD_RULES: Array<{
       /\b(agronomia|agricultura|agronegócio|agrícola|veterinária|zootecnia|biologia|biodiversidade|ambiente|ambiental|florestal|ecologia|pescas|aquicultura|agriculture|biology|environmental)\b/i,
     specialtyRules: [
       { name: 'Agronomia', re: /\b(agronomia|agricultura|agrícola|agro|cultivo|solos|agriculture)\b/i },
-      { name: 'Veterinária', re: /\b(veterinária|zootecnia|pecuária|animal|veterinary)\b/i },
+      { name: 'Medicina Veterinária', re: /\b(veterinária|zootecnia|pecuária|animal|veterinary)\b/i },
       { name: 'Biologia', re: /\b(biologia|biológic|biotecnologia|genética|biology)\b/i },
       { name: 'Gestão Ambiental', re: /\b(ambiental|ambiente|sustentabilidade|clima|ecologia|environmental)\b/i },
     ],
@@ -267,10 +209,11 @@ const AREA_KEYWORD_RULES: Array<{
       /\b(comunicação|jornalismo|marketing|publicidade|design|ui\/ux|gráfico|audiovisual|mídia|mídias digitais|redes sociais|conteúdo|fotografia|vídeo|media|branding)\b/i,
     specialtyRules: [
       { name: 'Jornalismo', re: /\b(jornalismo|imprensa|reportagem|redação|journalism)\b/i },
-      { name: 'Marketing', re: /\b(marketing|seo|tráfego|growth|branding)\b/i },
-      { name: 'Publicidade', re: /\b(publicidade|propaganda|campanha|advertising)\b/i },
-      { name: 'Design', re: /\b(design|ui\/ux|ux|ui|figma|ilustração|gráfico)\b/i },
-      { name: 'Audiovisual', re: /\b(audiovisual|vídeo|cinema|produção multimédia|edição|fotografia)\b/i },
+      { name: 'Marketing Digital', re: /\b(marketing|seo|tráfego|growth|branding)\b/i },
+      { name: 'Publicidade e Propaganda', re: /\b(publicidade|propaganda|campanha|advertising)\b/i },
+      { name: 'Design de Interface e Experiência (UI/UX)', re: /\b(ui\/ux|ux\/ui|product design|figma|interface)\b/i },
+      { name: 'Design Gráfico', re: /\b(design|ilustração|gráfico)\b/i },
+      { name: 'Produção Audiovisual', re: /\b(audiovisual|vídeo|cinema|produção multimédia|edição|fotografia)\b/i },
     ],
   },
   {
@@ -281,7 +224,7 @@ const AREA_KEYWORD_RULES: Array<{
       { name: 'Pedagogia', re: /\b(pedagogia|docência|professor|didática|ensino|edtech)\b/i },
       { name: 'História', re: /\b(história|património|arquivo|history)\b/i },
       { name: 'Geografia', re: /\b(geografia|cartografia|sig|gis|território)\b/i },
-      { name: 'Línguas', re: /\b(línguas|idiomas|inglês|francês|português|tradução|linguística)\b/i },
+      { name: 'Ensino de Línguas', re: /\b(línguas|idiomas|inglês|francês|português|tradução|linguística)\b/i },
       { name: 'Filosofia', re: /\b(filosofia|ética|humanidades|philosophy)\b/i },
     ],
   },
@@ -290,10 +233,10 @@ const AREA_KEYWORD_RULES: Array<{
     areaRe:
       /\b(turismo|hotelaria|restauração|gastronomia|culinária|hospitalidade|eventos|viagens|tourism|hospitality|culinary)\b/i,
     specialtyRules: [
-      { name: 'Hotelaria', re: /\b(hotelaria|hotel|alojamento|receção)\b/i },
-      { name: 'Gastronomia', re: /\b(gastronomia|culinária|cozinha|restauração|pastelaria)\b/i },
-      { name: 'Turismo', re: /\b(turismo|guia turístico|agência de viagens|tourism)\b/i },
-      { name: 'Organização de Eventos', re: /\b(organização de eventos|eventos|cerimonial|conferências)\b/i },
+      { name: 'Gestão Hoteleira', re: /\b(hotelaria|hotel|alojamento|receção)\b/i },
+      { name: 'Gastronomia e Artes Culinárias', re: /\b(gastronomia|culinária|cozinha|restauração|pastelaria)\b/i },
+      { name: 'Gestão Turística', re: /\b(turismo|guia turístico|agência de viagens|tourism)\b/i },
+      { name: 'Organização e Produção de Eventos', re: /\b(organização de eventos|eventos|cerimonial|conferências)\b/i },
     ],
   },
   {
@@ -304,7 +247,7 @@ const AREA_KEYWORD_RULES: Array<{
       { name: 'Ciências Policiais', re: /\b(ciências policiais|policial|polícia|ordem pública)\b/i },
       { name: 'Criminologia', re: /\b(criminologia|forense|investigação criminal)\b/i },
       { name: 'Proteção Civil', re: /\b(proteção civil|bombeiros|emergência|socorro)\b/i },
-      { name: 'Segurança no Trabalho', re: /\b(segurança no trabalho|hst|higiene ocupacional|prevenção)\b/i },
+      { name: 'Higiene, Saúde e Segurança no Trabalho (HST)', re: /\b(segurança no trabalho|hst|higiene ocupacional|prevenção)\b/i },
     ],
   },
   {
@@ -314,8 +257,8 @@ const AREA_KEYWORD_RULES: Array<{
     specialtyRules: [
       { name: 'Comércio Exterior', re: /\b(comércio exterior|importação|exportação|aduaneir|alfândega)\b/i },
       { name: 'Gestão Logística', re: /\b(logística|armazém|supply chain|inventário|distribuição)\b/i },
-      { name: 'Gestão Portuária', re: /\b(portuária|porto|marítimo|terminais|navio)\b/i },
-      { name: 'Transportes', re: /\b(transportes|frota|mobilidade|rodoviário|aviação)\b/i },
+      { name: 'Gestão Portuária e Marítima', re: /\b(portuária|porto|marítimo|terminais|navio)\b/i },
+      { name: 'Gestão de Transportes', re: /\b(transportes|frota|mobilidade|rodoviário|aviação)\b/i },
     ],
   },
   {
@@ -324,32 +267,39 @@ const AREA_KEYWORD_RULES: Array<{
       /\b(educação física|desporto|esporte|treino|fitness|estética|cosmética|beleza|massoterapia|spa|bem-estar)\b/i,
     specialtyRules: [
       { name: 'Educação Física', re: /\b(educação física|desporto|treino|atletismo|fitness)\b/i },
-      { name: 'Estética', re: /\b(estética|dermocosmética|cuidados faciais|beleza)\b/i },
-      { name: 'Cosmética', re: /\b(cosmética|maquilhagem|cosmetologia)\b/i },
+      { name: 'Estética Facial e Corporal', re: /\b(estética|dermocosmética|cuidados faciais|beleza)\b/i },
+      { name: 'Cosmetologia', re: /\b(cosmética|maquilhagem|cosmetologia)\b/i },
       { name: 'Massoterapia', re: /\b(massoterapia|massagem|terapia manual)\b/i },
     ],
   },
   {
     area: 'Indústria, Construção e Manutenção',
     areaRe:
-      /\b(eletricidade|elétrica|eletrotecnia|mecânica|mecatrónica|soldadura|refrigeração|avac|climatização|construção civil|obra|engenharia civil|arquitetura|manutenção industrial|ofício|técnico industrial)\b/i,
+      /\b(eletricidade|elétrica|eletrotecnia|energia solar|eólica|renováveis|mecânica|mecatrónica|soldadura|refrigeração|avac|climatização|construção civil|obra|engenharia civil|arquitetura|manutenção industrial|ofício|técnico industrial)\b/i,
     specialtyRules: [
-      { name: 'Eletricidade', re: /\b(eletricidade|elétric|alta tensão|baixa tensão|instalações elétricas|eletrotecnia)\b/i },
-      { name: 'Mecânica', re: /\b(mecânica|automóvel|motores|tornearia|manutenção mecânica)\b/i },
-      { name: 'Soldadura', re: /\b(soldadura|soldador|serralharia)\b/i },
-      { name: 'Refrigeração', re: /\b(refrigeração|avac|climatização|ar condicionado)\b/i },
-      { name: 'Construção Civil', re: /\b(construção civil|pedreiro|obra|alvenaria|topografia|edificação|civil)\b/i },
+      { name: 'Energias Renováveis (Solar/Eólica)', re: /\b(solar|eólica|fotovoltaic|renováveis|energia renovável)\b/i },
+      { name: 'Eletricidade Industrial e Residencial', re: /\b(eletricidade|elétric|alta tensão|baixa tensão|instalações elétricas|eletrotecnia)\b/i },
+      { name: 'Mecânica Automóvel', re: /\b(mecânica|automóvel|motores|tornearia|manutenção mecânica)\b/i },
+      { name: 'Soldadura e Serralharia', re: /\b(soldadura|soldador|serralharia)\b/i },
+      { name: 'Refrigeração e Climatização (AVAC)', re: /\b(refrigeração|avac|climatização|ar condicionado)\b/i },
+      { name: 'Construção Civil', re: /\b(construção civil|pedreiro|obra|alvenaria|topografia|edificação)\b/i },
+      { name: 'Arquitetura e Urbanismo', re: /\b(arquitetura|urbanismo|arquiteto)\b/i },
     ],
   },
   {
     area: 'Ciências Exatas, Engenharias e Tecnologia',
     areaRe:
-      /\b(informática|programação|software|desenvolvedor|developer|full.?stack|backend|frontend|inteligência artificial|\bia\b|machine learning|data science|dados|redes|cisco|cibersegurança|cybersecurity|telecomunicações|cloud|devops|computação|engenharia|tecnologia|digital|hackathons?|python|javascript|typescript|java|sql|angosat|espacial|ggpen|minttics)\b/i,
+      /\b(informática|programação|software|desenvolvedor|developer|full.?stack|backend|frontend|inteligência artificial|\bia\b|machine learning|data science|dados|business intelligence|redes|cisco|cibersegurança|cybersecurity|telecomunicações|cloud|devops|helpdesk|suporte técnico|petróleo|gás|minas|computação|engenharia|tecnologia|digital|hackathons?|python|javascript|typescript|java|sql|angosat|espacial|ggpen|minttics)\b/i,
     specialtyRules: [
+      { name: 'Engenharia de Petróleos e Gás', re: /\b(petróleo|petroleos|gás natural|oil & gas|offshore)\b/i },
       { name: 'Engenharia Informática', re: /\b(engenharia informática|computação|arquitetura de software|sistemas)\b/i },
-      { name: 'Programação', re: /\b(programação|software|developer|desenvolvedor|coding|web|mobile|react|python|javascript|api|hackathon)\b/i },
-      { name: 'Inteligência Artificial', re: /\b(inteligência artificial|\bia\b|\bai\b|machine learning|deep learning|data science|zindi|llm)\b/i },
-      { name: 'Redes', re: /\b(redes|cisco|ccna|infraestrutura|tcp\/ip|mikrotik|roteamento)\b/i },
+      { name: 'Programação Web e Mobile', re: /\b(programação|software|developer|desenvolvedor|coding|web|mobile|react|python|javascript|api|hackathon)\b/i },
+      { name: 'Análise de Dados (Business Intelligence)', re: /\b(análise de dados|business intelligence|\bbi\b|power bi|tableau|analytics)\b/i },
+      { name: 'Inteligência Artificial e Machine Learning', re: /\b(inteligência artificial|\bia\b|\bai\b|machine learning|deep learning|data science|zindi|llm)\b/i },
+      { name: 'Cloud Computing (Computação em Nuvem)', re: /\b(cloud|nuvem|aws|azure|gcp|kubernetes)\b/i },
+      { name: 'Suporte Técnico e Helpdesk', re: /\b(suporte técnico|helpdesk|service desk|apoio técnico)\b/i },
+      { name: 'DevOps', re: /\b(devops|ci\/cd|docker|terraform)\b/i },
+      { name: 'Redes de Computadores', re: /\b(redes|cisco|ccna|infraestrutura|tcp\/ip|mikrotik|roteamento)\b/i },
       { name: 'Cibersegurança', re: /\b(cibersegurança|cybersecurity|segurança da informação|pentest|soc|ethical hacking)\b/i },
       { name: 'Telecomunicações', re: /\b(telecomunicações|telecom|satélite|5g|fibra|angosat|ggpen|rádio)\b/i },
     ],
