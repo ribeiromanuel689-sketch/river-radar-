@@ -1131,7 +1131,18 @@ export default function App() {
       } else if (code) {
         setErrorMsg(`Não foi possível concluir a autenticação com Google (${code}).`);
       } else {
-        setErrorMsg('Não foi possível concluir a autenticação com Google neste momento.');
+        const rawMsg = err instanceof Error ? err.message : '';
+        if (/dynamically imported module|loading chunk|failed to fetch/i.test(rawMsg)) {
+          setErrorMsg(
+            'Foi publicada uma atualização da app. Atualize a página e tente novamente entrar com Google.',
+          );
+        } else if (rawMsg) {
+          setErrorMsg(
+            `Não foi possível concluir a autenticação com Google (${rawMsg.slice(0, 90)}).`,
+          );
+        } else {
+          setErrorMsg('Não foi possível concluir a autenticação com Google neste momento.');
+        }
       }
     } finally {
       setSigningIn(false);

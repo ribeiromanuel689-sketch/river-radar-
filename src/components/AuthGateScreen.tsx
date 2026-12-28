@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { RiverRadarLogo } from './RiverRadarLogo.tsx';
+import { preloadFirebaseAuth } from '../lib/firebase.ts';
 
 export interface PasswordAuthPayload {
   mode: 'register' | 'login';
@@ -72,6 +73,10 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode]);
+
+  useEffect(() => {
+    preloadFirebaseAuth();
+  }, []);
 
   const handleModeSwitch = (nextMode: 'login' | 'register' | 'recover') => {
     setMode(nextMode);

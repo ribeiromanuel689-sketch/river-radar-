@@ -4,7 +4,10 @@ const FIREBASE_SESSION_HINT_KEY = 'rr_firebase_session_v1';
 
 // In-memory opaque session token fallback when running inside cross-site preview iframes
 let memorySessionToken: string | null = null;
+type FirebaseAuthModule = typeof import('firebase/auth');
+
 let authInstance: Auth | null = null;
+let authModuleCache: FirebaseAuthModule | null = null;
 let authInitPromise: Promise<Auth> | null = null;
 const authListeners = new Set<(user: User | null) => void>();
 
@@ -31,10 +34,10 @@ export function setFirebaseSessionHint(active: boolean): void {
 }
 
 async function ensureFirebaseAuth(): Promise<Auth> {
-  if (authInstance) return authInstance;
+  if (authInstance && authModuleCache) return authInstance;
   if (!authInitPromise) {
     authInitPromise = (async () => {
-      const [{ initializeApp, getApps, getApp }, { getAuth, onAuthStateChanged }, configModule] =
+      const [{ initializeApp, getApps, getApp }, authMod, configModule] =
         await Promise.all([
           import('firebase/app'),
           import('firebase/auth'),
@@ -42,18 +45,30 @@ async function ensureFirebaseAuth(): Promise<Auth> {
         ]);
       const firebaseConfig = configModule.default;
       const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-      const auth = getAuth(app);
+      const auth = authMod.getAuth(app);
+      authModuleCache = authMod;
       authInstance = auth;
-      onAuthStateChanged(auth, (user) => {
+      authMod.onAuthStateChanged(auth, (user) => {
         setFirebaseSessionHint(Boolean(user));
         for (const listener of authListeners) {
           listener(user);
         }
       });
       return auth;
-    })();
+    })().catch((err) => {
+      authInitPromise = null;
+      throw err;
+    });
   }
   return authInitPromise;
+}
+
+export function preloadFirebaseAuth(): void {
+  if (typeof window === 'undefined') return;
+  if (authInstance && authModuleCache) return;
+  void ensureFirebaseAuth().catch(() => {
+    // Ignore speculative preload errors; real click handler will retry and report
+  });
 }
 
 export function subscribeFirebaseAuthState(listener: (user: User | null) => void): () => void {
@@ -66,7 +81,11 @@ export function subscribeFirebaseAuthState(listener: (user: User | null) => void
       }
     });
   } else if (hasFirebaseSessionHint()) {
-    void ensureFirebaseAuth();
+    void ensureFirebaseAuth().catch(() => {
+      if (authListeners.has(listener) && !authInstance) {
+        listener(null);
+      }
+    });
   } else {
     queueMicrotask(() => {
       if (authListeners.has(listener) && !authInstance) {
@@ -82,12 +101,21 @@ export function subscribeFirebaseAuthState(listener: (user: User | null) => void
 
 export async function signInWithGoogle(): Promise<UserCredential> {
   try {
-    const [auth, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
-      ensureFirebaseAuth(),
-      import('firebase/auth'),
-    ]);
-    const provider = new GoogleAuthProvider();
-    const credential = await signInWithPopup(auth, provider);
+    // Fast synchronous path when preloaded so mobile/desktop browsers preserve the popup user gesture
+    if (authInstance && authModuleCache) {
+      const provider = new authModuleCache.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const credential = await authModuleCache.signInWithPopup(authInstance, provider);
+      setFirebaseSessionHint(true);
+      return credential;
+    }
+
+    const auth = await ensureFirebaseAuth();
+    const authMod = authModuleCache ?? (await import('firebase/auth'));
+    authModuleCache = authMod;
+    const provider = new authMod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const credential = await authMod.signInWithPopup(auth, provider);
     setFirebaseSessionHint(true);
     return credential;
   } catch (err) {

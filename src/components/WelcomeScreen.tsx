@@ -10,33 +10,23 @@ interface WelcomeScreenProps {
   onGoToLogin: () => void;
 }
 
-const SHOWCASE_HIGHLIGHTS = [
-  { label: 'Bolsas', image: '/images/areas/bolsas.jpg' },
-  { label: 'Saúde', image: '/images/areas/saude.jpg' },
-  { label: 'Tecnologia', image: '/images/areas/tecnologia.jpg' },
-  { label: 'Estágios', image: '/images/areas/estagios.jpg' },
-  { label: 'Empregos', image: '/images/areas/empregos.jpg' },
-  { label: 'Eventos', image: '/images/areas/eventos.jpg' },
-] as const;
+const WELCOME_BG_IMAGE = '/assets/aistudio/FB_IMG_17984704098371960_cd54cb94.jpg';
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
-  heroAsset,
   onStart,
   onGoToLogin,
 }) => {
-  const heroBgUrl = heroAsset?.imageUrl || '/images/angola-students-welcome.jpg';
-
   return (
     <div className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#FFFFFF] dark:bg-[#0B1120] text-[#172B40] dark:text-slate-100">
-      {/* Real/admin-configurable background photograph with measured readability scrim */}
+      {/* Partially visible full-screen background photograph with measured readability scrim */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <img
-          src={heroBgUrl}
+          src={WELCOME_BG_IMAGE}
           alt=""
           referrerPolicy="no-referrer"
-          className="h-full w-full object-cover opacity-18 dark:opacity-14"
+          className="h-full w-full object-cover object-[center_22%] opacity-35 dark:opacity-28 scale-[1.03]"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#FFFFFF]/92 via-[#F8FAFC]/88 to-[#EDF4FB]/96 dark:from-[#0B1120]/94 dark:via-[#0F172A]/90 dark:to-[#0B1524]/98" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#FFFFFF]/80 via-[#FFFFFF]/68 to-[#F8FAFC]/94 dark:from-[#0B1120]/78 dark:via-[#0B1120]/66 dark:to-[#0B1120]/95" />
       </div>
 
       {/* Institutional Header */}
@@ -45,95 +35,44 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <PWAInstallButton />
       </header>
 
-      {/* Main Content: 2-column balanced layout on desktop, clean single column on mobile */}
-      <main className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8 py-8 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-        <div className="lg:col-span-6 space-y-6">
-          <p className="text-xs font-semibold tracking-wider uppercase text-[#123D65] dark:text-sky-300">
-            Angola · África · Internacional
-          </p>
+      {/* Open, uncluttered main welcome area */}
+      <main className="relative z-10 mx-auto w-full max-w-2xl px-6 sm:px-8 py-12 flex flex-col items-center text-center gap-5">
+        <p className="text-xs font-semibold tracking-wider text-[#123D65] dark:text-sky-300">
+          Angola · África · Internacional
+        </p>
 
-          <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-[#172B40] dark:text-white leading-[1.08] [text-wrap:balance]">
-            Informação que antecipa oportunidades.
-          </h1>
+        <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-[#172B40] dark:text-white leading-[1.1] [text-wrap:balance]">
+          Informação que antecipa oportunidades.
+        </h1>
 
-          <p className="text-base sm:text-lg text-[#475569] dark:text-slate-300 leading-relaxed max-w-xl">
-            Uma plataforma académica e profissional. Acompanha bolsas, estágios, empregos,
-            atividades, eventos e novidades relevantes num só espaço, organizado de acordo com as
-            tuas áreas de formação.
-          </p>
+        <p className="text-sm sm:text-base text-[#334155] dark:text-slate-300 leading-relaxed max-w-md [text-wrap:balance]">
+          Bolsas, estágios, empregos, eventos e novidades organizados de acordo com as tuas áreas de
+          formação.
+        </p>
 
-          <p className="text-sm sm:text-base font-medium italic text-[#2583C5] dark:text-sky-400">
-            Acompanhar. Validar. Avançar.
-          </p>
+        <div className="pt-3 flex flex-col sm:flex-row items-center justify-center gap-2.5 w-full max-w-[280px] sm:max-w-none">
+          <button
+            type="button"
+            onClick={onStart}
+            className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#123D65] via-[#1B5F96] to-[#2583C5] hover:brightness-105 px-6 py-2.5 text-sm font-semibold text-white shadow-sm shadow-[#123D65]/20 transition-all whitespace-nowrap cursor-pointer"
+          >
+            <span>Começar</span>
+            <Send className="h-3.5 w-3.5" />
+          </button>
 
-          <div className="pt-2 flex flex-col gap-3 max-w-md">
-            <button
-              type="button"
-              onClick={onStart}
-              className="min-h-[52px] w-full inline-flex items-center justify-center gap-3 rounded-full bg-gradient-to-r from-[#123D65] via-[#1B5F96] to-[#2583C5] hover:brightness-105 px-7 py-3.5 text-base font-semibold text-white shadow-md shadow-[#123D65]/20 transition-all cursor-pointer"
-            >
-              <span>Começar</span>
-              <Send className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onGoToLogin}
-              className="min-h-[48px] w-full inline-flex items-center justify-center gap-2.5 rounded-full border border-[#123D65]/50 dark:border-sky-400/40 bg-white/80 dark:bg-slate-900/70 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 px-6 py-3 text-sm font-semibold text-[#123D65] dark:text-sky-200 transition-colors cursor-pointer"
-            >
-              <span>Já tenho conta · Iniciar Sessão</span>
-              <LogIn className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Strictly Non-Interactive Visual Showcase of Platform Areas & Features */}
-        <div
-          aria-hidden="true"
-          className="lg:col-span-6 pointer-events-none select-none space-y-5"
-        >
-          <div className="relative overflow-hidden rounded-3xl aspect-[16/10] bg-[#123D65]">
-            <img
-              src={heroBgUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0B1524]/85 via-[#0B1524]/25 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-5 text-white space-y-1">
-              <p className="text-xs font-medium text-sky-300">
-                Personalização · Alertas · Notícias · Comunidade
-              </p>
-              <p className="font-display text-lg font-bold leading-snug">
-                Oportunidades filtradas pelas tuas áreas e especialidades
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-2.5">
-            {SHOWCASE_HIGHLIGHTS.map((item) => (
-              <div
-                key={item.label}
-                className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-slate-200 dark:bg-slate-800"
-              >
-                <img
-                  src={item.image}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent" />
-                <span className="absolute inset-x-2 bottom-2 text-xs font-semibold text-white">
-                  {item.label}
-                </span>
-              </div>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={onGoToLogin}
+            className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full border border-[#123D65]/40 dark:border-sky-400/40 bg-white/80 dark:bg-slate-900/70 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 backdrop-blur-sm px-5 py-2.5 text-sm font-medium text-[#123D65] dark:text-sky-200 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <span>Já tenho conta · Entrar</span>
+            <LogIn className="h-3.5 w-3.5" />
+          </button>
         </div>
       </main>
 
-      <footer className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8 pb-6 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B] dark:text-slate-400">
-        <span>River Radar · Informação que antecipa oportunidades</span>
-        <span>Angola · África · Internacional</span>
+      <footer className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8 pb-6 pt-3 flex items-center justify-center text-xs font-medium text-[#475569] dark:text-slate-400">
+        <span>Acompanhar. Validar. Avançar.</span>
       </footer>
     </div>
   );

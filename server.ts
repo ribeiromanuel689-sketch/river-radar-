@@ -130,6 +130,7 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
 
     const scriptSrc = isProd
       ? "script-src 'self' https://apis.google.com https://www.gstatic.com"
@@ -145,7 +146,7 @@ async function startServer() {
         "img-src 'self' data: https:",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
-        "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+        "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
         "media-src 'self' https: blob:",
         "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
         "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com",
