@@ -39,6 +39,7 @@ import {
   normalizeBroadArea,
 } from '../shared/constants.ts';
 import {
+  buildRiverRadarShareUrl,
   cleanOpportunityText,
   cleanOpportunityTitle,
   isSafeHttpUrl,
@@ -372,13 +373,12 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     key: string,
     title: string,
     institution: string,
-    targetUrl: string | null,
+    appUrl: string,
   ) => {
-    const urlPart = targetUrl ? `\n${targetUrl}` : '';
-    const text = `${title} — ${institution}${urlPart}`;
+    const text = `${title} — ${institution}\n${appUrl}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title, text, url: targetUrl ?? undefined });
+        await navigator.share({ title, text: `${title} — ${institution}`, url: appUrl });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(text);
       }
@@ -389,8 +389,8 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     }
   };
 
-  const handleCopyCardLink = async (key: string, targetUrl: string | null) => {
-    const linkToCopy = targetUrl || currentUrl;
+  const handleCopyCardLink = async (key: string, appUrl: string) => {
+    const linkToCopy = appUrl || currentUrl;
     if (!linkToCopy || !navigator.clipboard) return;
     await navigator.clipboard.writeText(linkToCopy).catch(() => undefined);
     setCopiedKey(key);
@@ -541,11 +541,15 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              const shareAppUrl = buildRiverRadarShareUrl(
+                cardData.opp?.id ?? cardData.notif?.opportunityId ?? null,
+                { itemType: cardData.opp?.itemType ?? cardData.notif?.itemType ?? null },
+              );
               void handleShareCard(
                 cardData.key,
                 cardData.title,
                 cardData.institution,
-                cardData.sourceUrl,
+                shareAppUrl,
               );
             }}
             aria-label="Partilhar notificação"
@@ -635,11 +639,15 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   type="button"
                   onClick={async () => {
                     setOpenMenuKey(null);
+                    const shareAppUrl = buildRiverRadarShareUrl(
+                      cardData.opp?.id ?? cardData.notif?.opportunityId ?? null,
+                      { itemType: cardData.opp?.itemType ?? cardData.notif?.itemType ?? null },
+                    );
                     await handleShareCard(
                       cardData.key,
                       cardData.title,
                       cardData.institution,
-                      cardData.sourceUrl,
+                      shareAppUrl,
                     );
                   }}
                   className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
@@ -652,7 +660,11 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   type="button"
                   onClick={async () => {
                     setOpenMenuKey(null);
-                    await handleCopyCardLink(cardData.key, cardData.sourceUrl);
+                    const shareAppUrl = buildRiverRadarShareUrl(
+                      cardData.opp?.id ?? cardData.notif?.opportunityId ?? null,
+                      { itemType: cardData.opp?.itemType ?? cardData.notif?.itemType ?? null },
+                    );
+                    await handleCopyCardLink(cardData.key, shareAppUrl);
                   }}
                   className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >

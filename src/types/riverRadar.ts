@@ -582,3 +582,74 @@ export interface SecurityMonitoringData {
   recentSecurityAudits: AuditLogItem[];
   incidents: SecurityIncidentItem[];
 }
+
+export interface AdminUserDetailData {
+  user: UserProfile;
+  metrics: {
+    savedCount: number;
+    submissionsCount: number;
+    sharesCount: number;
+    reportsCount: number;
+    feedbackCount: number;
+    partnershipsCount: number;
+    notificationsCount: number;
+    unreadNotificationsCount: number;
+    chatMessagesCount: number;
+    liveMessagesCount: number;
+    activeSessionsCount: number;
+    pushDevicesCount: number;
+  };
+  savedOpportunities: Array<{
+    id: number;
+    title: string;
+    institution: string;
+    category: string;
+    scope: string;
+    itemType: string;
+    savedAt: string;
+  }>;
+  submissions: Array<{
+    id: number;
+    title: string;
+    institution: string;
+    category: string;
+    itemType: string;
+    status: string;
+    officialUrl: string;
+    createdAt: string;
+  }>;
+  shares: Array<{
+    id: number;
+    sourceChannel: string;
+    sharedTitle: string;
+    sharedUrl: string;
+    status: string;
+    submissionId: number | null;
+    createdAt: string;
+  }>;
+  reports: Array<{
+    id: number;
+    opportunityId: number;
+    opportunityTitle: string;
+    reason: string;
+    details: string;
+    status: string;
+    createdAt: string;
+  }>;
+  feedback: Array<{
+    id: number;
+    feedbackType: string;
+    opportunityId: number | null;
+    opportunityTitle: string | null;
+    sourceLabel: string;
+    createdAt: string;
+  }>;
+  partnerships: Array<{
+    id: number;
+    organizationName: string;
+    partnershipType: string;
+    status: string;
+    createdAt: string;
+  }>;
+  auditLogs: AuditLogItem[];
+}

@@ -1,13 +1,20 @@
-import { and, asc, count, desc, eq, ilike, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   auditLogs,
+  authSessions,
   categoriesConfig,
+  chatMessages,
+  liveSessionMessages,
   mediaAssets,
   notifications,
   opportunities,
   opportunityReports,
+  opportunitySubmissions,
+  partnershipProposals,
+  pushSubscriptions,
   savedOpportunities,
+  shareIngestLogs,
   sourceCollectionRuns,
   sources,
   systemSettings,
@@ -1785,6 +1792,214 @@ export async function updateUserSecurityAccessAdmin(
   }
 
   return res[0] ? sanitizeUserRecord(res[0]) : null;
+}
+
+export async function getAdminUserDetails(userId: number) {
+  const userRows = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (userRows.length === 0) return null;
+
+  const targetUser = userRows[0];
+  const now = new Date();
+
+  const [
+    savedCountRes,
+    submissionsCountRes,
+    sharesCountRes,
+    reportsCountRes,
+    feedbackCountRes,
+    partnershipsCountRes,
+    notifCountRes,
+    unreadNotifCountRes,
+    chatCountRes,
+    liveMsgCountRes,
+    sessionsCountRes,
+    pushDevicesCountRes,
+    savedList,
+    submissionsList,
+    sharesList,
+    reportsList,
+    feedbackList,
+    partnershipsList,
+    auditList,
+  ] = await Promise.all([
+    db.select({ total: count() }).from(savedOpportunities).where(eq(savedOpportunities.userId, userId)),
+    db.select({ total: count() }).from(opportunitySubmissions).where(eq(opportunitySubmissions.userId, userId)),
+    db.select({ total: count() }).from(shareIngestLogs).where(eq(shareIngestLogs.userId, userId)),
+    db.select({ total: count() }).from(opportunityReports).where(eq(opportunityReports.userId, userId)),
+    db.select({ total: count() }).from(userOpportunityFeedback).where(eq(userOpportunityFeedback.userId, userId)),
+    db.select({ total: count() }).from(partnershipProposals).where(eq(partnershipProposals.userId, userId)),
+    db.select({ total: count() }).from(notifications).where(eq(notifications.userId, userId)),
+    db
+      .select({ total: count() })
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false))),
+    db.select({ total: count() }).from(chatMessages).where(eq(chatMessages.senderId, userId)),
+    db.select({ total: count() }).from(liveSessionMessages).where(eq(liveSessionMessages.userId, userId)),
+    db
+      .select({ total: count() })
+      .from(authSessions)
+      .where(
+        and(
+          eq(authSessions.userId, userId),
+          isNull(authSessions.revokedAt),
+          gt(authSessions.expiresAt, now),
+        ),
+      ),
+    db
+      .select({ total: count() })
+      .from(pushSubscriptions)
+      .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.isActive, true))),
+    db
+      .select({
+        id: opportunities.id,
+        title: opportunities.title,
+        institution: opportunities.institution,
+        category: opportunities.category,
+        scope: opportunities.scope,
+        itemType: opportunities.itemType,
+        savedAt: savedOpportunities.createdAt,
+      })
+      .from(savedOpportunities)
+      .innerJoin(opportunities, eq(savedOpportunities.opportunityId, opportunities.id))
+      .where(eq(savedOpportunities.userId, userId))
+      .orderBy(desc(savedOpportunities.createdAt))
+      .limit(25),
+    db
+      .select({
+        id: opportunitySubmissions.id,
+        title: opportunitySubmissions.title,
+        institution: opportunitySubmissions.institution,
+        category: opportunitySubmissions.category,
+        itemType: opportunitySubmissions.itemType,
+        status: opportunitySubmissions.status,
+        officialUrl: opportunitySubmissions.officialUrl,
+        createdAt: opportunitySubmissions.createdAt,
+      })
+      .from(opportunitySubmissions)
+      .where(eq(opportunitySubmissions.userId, userId))
+      .orderBy(desc(opportunitySubmissions.createdAt))
+      .limit(25),
+    db
+      .select({
+        id: shareIngestLogs.id,
+        sourceChannel: shareIngestLogs.sourceChannel,
+        sharedTitle: shareIngestLogs.sharedTitle,
+        sharedUrl: shareIngestLogs.sharedUrl,
+        status: shareIngestLogs.status,
+        submissionId: shareIngestLogs.submissionId,
+        createdAt: shareIngestLogs.createdAt,
+      })
+      .from(shareIngestLogs)
+      .where(eq(shareIngestLogs.userId, userId))
+      .orderBy(desc(shareIngestLogs.createdAt))
+      .limit(25),
+    db
+      .select({
+        id: opportunityReports.id,
+        opportunityId: opportunityReports.opportunityId,
+        opportunityTitle: opportunities.title,
+        reason: opportunityReports.reason,
+        details: opportunityReports.details,
+        status: opportunityReports.status,
+        createdAt: opportunityReports.createdAt,
+      })
+      .from(opportunityReports)
+      .innerJoin(opportunities, eq(opportunityReports.opportunityId, opportunities.id))
+      .where(eq(opportunityReports.userId, userId))
+      .orderBy(desc(opportunityReports.createdAt))
+      .limit(20),
+    db
+      .select({
+        id: userOpportunityFeedback.id,
+        feedbackType: userOpportunityFeedback.feedbackType,
+        opportunityId: userOpportunityFeedback.opportunityId,
+        opportunityTitle: opportunities.title,
+        sourceLabel: userOpportunityFeedback.sourceLabel,
+        createdAt: userOpportunityFeedback.createdAt,
+      })
+      .from(userOpportunityFeedback)
+      .leftJoin(opportunities, eq(userOpportunityFeedback.opportunityId, opportunities.id))
+      .where(eq(userOpportunityFeedback.userId, userId))
+      .orderBy(desc(userOpportunityFeedback.createdAt))
+      .limit(20),
+    db
+      .select({
+        id: partnershipProposals.id,
+        organizationName: partnershipProposals.organizationName,
+        partnershipType: partnershipProposals.partnershipType,
+        status: partnershipProposals.status,
+        createdAt: partnershipProposals.createdAt,
+      })
+      .from(partnershipProposals)
+      .where(eq(partnershipProposals.userId, userId))
+      .orderBy(desc(partnershipProposals.createdAt))
+      .limit(15),
+    db
+      .select()
+      .from(auditLogs)
+      .where(
+        or(
+          eq(auditLogs.actorUid, targetUser.uid),
+          and(eq(auditLogs.targetType, 'user'), eq(auditLogs.targetId, String(userId))),
+        ),
+      )
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(30),
+  ]);
+
+  const safeUser = sanitizeUserRecord(targetUser);
+  // Also redact internal-only storage path names from admin overview response
+  const { storedAvatarName: _san, ...permittedUser } = safeUser;
+
+  return {
+    user: {
+      ...permittedUser,
+      // Respect user privacy choice for qualification details when listing permitted data
+      qualifications: permittedUser.privacyShareQualifications ? permittedUser.qualifications : [],
+    },
+    metrics: {
+      savedCount: savedCountRes[0]?.total ?? 0,
+      submissionsCount: submissionsCountRes[0]?.total ?? 0,
+      sharesCount: sharesCountRes[0]?.total ?? 0,
+      reportsCount: reportsCountRes[0]?.total ?? 0,
+      feedbackCount: feedbackCountRes[0]?.total ?? 0,
+      partnershipsCount: partnershipsCountRes[0]?.total ?? 0,
+      notificationsCount: notifCountRes[0]?.total ?? 0,
+      unreadNotificationsCount: unreadNotifCountRes[0]?.total ?? 0,
+      chatMessagesCount: chatCountRes[0]?.total ?? 0,
+      liveMessagesCount: liveMsgCountRes[0]?.total ?? 0,
+      activeSessionsCount: sessionsCountRes[0]?.total ?? 0,
+      pushDevicesCount: pushDevicesCountRes[0]?.total ?? 0,
+    },
+    savedOpportunities: savedList.map((row) => ({
+      ...row,
+      savedAt: row.savedAt.toISOString(),
+    })),
+    submissions: submissionsList.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+    shares: sharesList.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+    reports: reportsList.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+    feedback: feedbackList.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+    partnerships: partnershipsList.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+    auditLogs: auditList.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
 }
 
 export async function recordSecurityAuditLog(

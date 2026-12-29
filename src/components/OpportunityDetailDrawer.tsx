@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { REPORT_REASONS } from '../shared/constants.ts';
 import {
+  buildRiverRadarShareUrl,
   cleanOpportunityText,
   cleanOpportunityTitle,
   isSafeHttpUrl,
@@ -139,14 +140,16 @@ export const OpportunityDetailDrawer: React.FC<OpportunityDetailDrawerProps> = (
   };
 
   const handleShare = async () => {
-    const urlPart = safeSourceUrl ? `\nFonte oficial: ${safeSourceUrl}` : '';
-    const shareText = `${displayTitle} — ${opportunity.institution}${urlPart}`;
+    const appShareUrl = buildRiverRadarShareUrl(opportunity.id, {
+      itemType: opportunity.itemType,
+    });
+    const shareText = `${displayTitle} — ${opportunity.institution}\n${appShareUrl}`;
     try {
       if (navigator.share) {
         await navigator.share({
           title: displayTitle,
-          text: shareText,
-          url: safeSourceUrl ?? undefined,
+          text: `${displayTitle} — ${opportunity.institution}`,
+          url: appShareUrl,
         });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareText);
@@ -159,13 +162,11 @@ export const OpportunityDetailDrawer: React.FC<OpportunityDetailDrawerProps> = (
   };
 
   const handleCopyLink = async () => {
-    const fallbackUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/?opportunityId=${opportunity.id}`
-        : '';
-    const link = safeSourceUrl || fallbackUrl;
-    if (!link || !navigator.clipboard) return;
-    await navigator.clipboard.writeText(link).catch(() => undefined);
+    const appShareUrl = buildRiverRadarShareUrl(opportunity.id, {
+      itemType: opportunity.itemType,
+    });
+    if (!appShareUrl || !navigator.clipboard) return;
+    await navigator.clipboard.writeText(appShareUrl).catch(() => undefined);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
   };

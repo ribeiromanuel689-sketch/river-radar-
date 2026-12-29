@@ -31,6 +31,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AdminUserDetailPanel } from './AdminUserDetailPanel.tsx';
 import { SecurityControlCenter } from './SecurityControlCenter.tsx';
 import { authFetch } from '../lib/firebase.ts';
 import {
@@ -137,6 +138,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     auditEventsCount: number;
   } | null>(null);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [settingsList, setSettingsList] = useState<SystemSetting[]>([]);
   const [reportsList, setReportsList] = useState<OpportunityReportAdminItem[]>([]);
@@ -2527,14 +2529,21 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                         key={u.id}
                         className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
                       >
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                            {u.fullName}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                            {u.email} · {u.primaryArea} · {u.province}
-                          </p>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedUserId(u.id)}
+                          className="group min-w-0 flex-1 text-left flex items-center justify-between gap-2 rounded-xl py-1 -my-1 px-1.5 -mx-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900 dark:text-white group-hover:text-[#0F4C81] dark:group-hover:text-[#38BDF8] truncate">
+                              {u.fullName}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {u.email} · {u.primaryArea} · {u.province}
+                            </p>
+                          </div>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[#0F4C81] dark:group-hover:text-[#38BDF8]" />
+                        </button>
                         <div className="flex items-center gap-2 shrink-0">
                           {hasSecurityAccess && u.role === 'admin' && (
                             <button
@@ -3489,6 +3498,17 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             </div>
           </form>
         </div>
+      )}
+
+      {selectedUserId !== null && (
+        <AdminUserDetailPanel
+          userId={selectedUserId}
+          initialUser={usersList.find((u) => u.id === selectedUserId) ?? null}
+          hasSecurityAccess={hasSecurityAccess}
+          onClose={() => setSelectedUserId(null)}
+          onToggleRole={handleToggleUserRole}
+          onToggleSecurityAccess={handleToggleSecurityAccess}
+        />
       )}
     </section>
   );

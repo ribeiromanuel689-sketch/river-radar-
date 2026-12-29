@@ -1,10 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   Bookmark,
+  Check,
+  Copy,
   ExternalLink,
+  Eye,
   Languages,
   Loader2,
+  MoreVertical,
   Newspaper,
   RefreshCw,
   Search,
@@ -13,7 +17,12 @@ import {
 } from 'lucide-react';
 import { useBackHandler } from '../lib/backNavigation.ts';
 import { IMPORTANT_INFO_CATEGORIES, OPPORTUNITY_SCOPES } from '../shared/constants.ts';
-import { cleanOpportunityText, cleanOpportunityTitle, isSafeHttpUrl } from '../shared/sanitize.ts';
+import {
+  buildRiverRadarShareUrl,
+  cleanOpportunityText,
+  cleanOpportunityTitle,
+  isSafeHttpUrl,
+} from '../shared/sanitize.ts';
 import type { Opportunity } from '../types/riverRadar.ts';
 import { formatDatePt } from './OpportunityCard.tsx';
 
@@ -126,22 +135,49 @@ export const NewsView: React.FC<NewsViewProps> = ({
     }
   };
 
+  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  const [sharedId, setSharedId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (openMenuId === null) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [openMenuId]);
+
   const handleShareArticle = async (article: Opportunity) => {
-    const safeUrl = isSafeHttpUrl(article.sourceUrl);
-    const text = `${cleanOpportunityTitle(article.title)} — ${article.institution}${safeUrl ? `\n${safeUrl}` : ''}`;
+    const title = cleanOpportunityTitle(article.translatedTitlePt || article.title);
+    const appShareUrl = buildRiverRadarShareUrl(article.id, { itemType: 'important_info' });
+    const text = `${title} — ${article.institution}\n${appShareUrl}`;
     try {
       if (navigator.share) {
         await navigator.share({
-          title: cleanOpportunityTitle(article.title),
-          text,
-          url: safeUrl ?? undefined,
+          title,
+          text: `${title} — ${article.institution}`,
+          url: appShareUrl,
         });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(text);
       }
+      setSharedId(article.id);
+      setTimeout(() => setSharedId((curr) => (curr === article.id ? null : curr)), 2000);
     } catch {
       // cancelled
     }
+  };
+
+  const handleCopyArticleLink = async (article: Opportunity) => {
+    const appShareUrl = buildRiverRadarShareUrl(article.id, { itemType: 'important_info' });
+    if (!navigator.clipboard) return;
+    await navigator.clipboard.writeText(appShareUrl).catch(() => undefined);
+    setCopiedId(article.id);
+    setTimeout(() => setCopiedId((curr) => (curr === article.id ? null : curr)), 2000);
   };
 
   return (
@@ -266,58 +302,37 @@ export const NewsView: React.FC<NewsViewProps> = ({
                   : isSafeHttpUrl(article.imageUrl)
                 : null;
             const isSaved = savedIds.includes(article.id);
+            const isMenuOpen = openMenuId === article.id;
+            const safeOfficialUrl = isSafeHttpUrl(article.sourceUrl);
 
             return (
               <article
                 key={article.id}
-                onClick={() => handleOpenArticle(article)}
-                className="py-3.5 px-2 sm:px-3 rounded-2xl hover:bg-slate-100/60 dark:hover:bg-slate-900/60 transition-colors cursor-pointer"
+                onClick={() => {
+                  if (isMenuOpen) return;
+                  handleOpenArticle(article);
+                }}
+                className={`${isMenuOpen ? 'z-30' : 'z-0'} relative py-3.5 px-0 sm:px-2 rounded-xl hover:bg-slate-100/60 dark:hover:bg-slate-900/60 transition-colors cursor-pointer overflow-visible`}
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#2583C5]">
+                <div className="flex items-start justify-between gap-3.5">
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 text-xs font-medium text-[#2583C5] dark:text-[#38BDF8]">
                       <span className="truncate">{article.category}</span>
-                      <span>·</span>
-                      <span>{article.scope}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="shrink-0 text-[11px]">{article.scope}</span>
                     </div>
 
-                    <h3 className="font-display text-base sm:text-lg font-bold text-[#172B40] dark:text-white leading-snug line-clamp-2">
+                    <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
                       {title}
                     </h3>
 
-                    <p className="text-xs sm:text-sm text-[#475569] dark:text-slate-300 line-clamp-2 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
                       {summary}
                     </p>
-
-                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B] dark:text-slate-400">
-                      <span>
-                        {article.institution} · {formatDatePt(article.publishedAt || article.createdAt)}
-                      </span>
-                      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() => onToggleSave(article.id)}
-                          aria-label="Guardar notícia"
-                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          <Bookmark
-                            className={`h-4 w-4 ${isSaved ? 'fill-current text-[#2583C5]' : ''}`}
-                          />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleShareArticle(article)}
-                          aria-label="Partilhar notícia"
-                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          <Share2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
                   </div>
 
                   {safeImg && (
-                    <div className="w-24 h-24 sm:w-28 sm:h-24 shrink-0 overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800">
+                    <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
                       <img
                         src={safeImg}
                         alt={title}
@@ -327,6 +342,112 @@ export const NewsView: React.FC<NewsViewProps> = ({
                       />
                     </div>
                   )}
+                </div>
+
+                {/* Full-width footer row underneath matching NotificationsView */}
+                <div
+                  className="mt-2.5 flex items-center justify-between gap-2 pt-0.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleOpenArticle(article)}
+                    className="min-w-0 truncate text-left text-xs text-[#64748B] dark:text-slate-400 cursor-pointer"
+                  >
+                    {article.institution} · {formatDatePt(article.publishedAt || article.createdAt)}
+                  </button>
+
+                  <div
+                    className="flex items-center gap-0.5 shrink-0"
+                    ref={isMenuOpen ? menuContainerRef : undefined}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleShareArticle(article)}
+                      aria-label="Partilhar notícia"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      {sharedId === article.id ? (
+                        <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Share2 className="h-4 w-4" />
+                      )}
+                    </button>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        aria-label="Mais opções da notícia"
+                        aria-expanded={isMenuOpen}
+                        onClick={() => setOpenMenuId((curr) => (curr === article.id ? null : article.id))}
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+
+                      {isMenuOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 bottom-11 z-40 w-60 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 shadow-xl text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              handleOpenArticle(article);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Eye className="h-4 w-4 text-[#2583C5]" />
+                            <span>Ler notícia completa</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              onToggleSave(article.id);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Bookmark
+                              className={`h-4 w-4 ${isSaved ? 'fill-current text-[#2583C5]' : ''}`}
+                            />
+                            <span>{isSaved ? 'Remover das guardadas' : 'Guardar notícia'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setOpenMenuId(null);
+                              await handleCopyArticleLink(article);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            {copiedId === article.id ? (
+                              <Check className="h-4 w-4 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-4 w-4" />
+                            )}
+                            <span>{copiedId === article.id ? 'Link copiado' : 'Copiar link da app'}</span>
+                          </button>
+
+                          {safeOfficialUrl && (
+                            <a
+                              href={safeOfficialUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => setOpenMenuId(null)}
+                              className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                              <span>Abrir fonte oficial</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </article>
             );

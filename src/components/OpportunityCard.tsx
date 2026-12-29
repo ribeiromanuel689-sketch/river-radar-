@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { REPORT_REASONS } from '../shared/constants.ts';
 import {
+  buildRiverRadarShareUrl,
   cleanOpportunityText,
   cleanOpportunityTitle,
   isSafeHttpUrl,
@@ -197,14 +198,16 @@ const OpportunityCardInner: React.FC<OpportunityCardProps> = ({
 
   const handleShare = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const urlPart = safeSourceUrl ? `\nFonte oficial: ${safeSourceUrl}` : '';
-    const shareText = `${displayTitle} — ${opportunity.institution}${urlPart}`;
+    const appShareUrl = buildRiverRadarShareUrl(opportunity.id, {
+      itemType: opportunity.itemType,
+    });
+    const shareText = `${displayTitle} — ${opportunity.institution}\n${appShareUrl}`;
     try {
       if (navigator.share) {
         await navigator.share({
           title: displayTitle,
-          text: shareText,
-          url: safeSourceUrl ?? undefined,
+          text: `${displayTitle} — ${opportunity.institution}`,
+          url: appShareUrl,
         });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareText);
@@ -450,44 +453,54 @@ const OpportunityCardInner: React.FC<OpportunityCardProps> = ({
   const imgLoading = animationIndex < 2 ? 'eager' : 'lazy';
 
   if (variant === 'list') {
-    const deadlineText = isImportantInfo
-      ? ''
-      : ` · Prazo: ${formatDatePt(opportunity.deadline)}`;
+    const summarySnippet = cleanOpportunityText(
+      showTranslated && hasTranslation ? opportunity.translatedDescriptionPt : opportunity.description,
+    );
     return (
       <article
         className={`${delayClass} ${
           menuOpen ? 'z-30' : 'z-0'
-        } relative py-3.5 px-1 sm:px-2 rounded-2xl hover:bg-slate-100/60 dark:hover:bg-slate-900/60 transition-colors`}
+        } relative py-3.5 px-0 sm:px-1 rounded-xl hover:bg-slate-100/60 dark:hover:bg-slate-900/60 transition-colors overflow-visible`}
       >
-        <div className="flex items-start justify-between gap-3.5">
-          <div className="flex-1 min-w-0 space-y-1">
-            <button
-              type="button"
-              onClick={() => onSelect(opportunity)}
-              className="w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2583C5] rounded-lg"
-            >
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#2583C5] dark:text-sky-400 truncate">
-                {opportunity.category}
-              </p>
-              <h3 className="mt-0.5 font-display text-[15px] sm:text-base font-bold leading-snug text-[#172B40] dark:text-white line-clamp-2">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            if (menuOpen) return;
+            onSelect(opportunity);
+          }}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onSelect(opportunity);
+            }
+          }}
+          className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2583C5] rounded-lg"
+        >
+          <div className="flex items-start justify-between gap-3.5">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#2583C5] dark:text-[#38BDF8] mb-1">
+                <span className="truncate">{opportunity.category}</span>
+                {opportunity.scope && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="shrink-0 text-[11px]">{opportunity.scope}</span>
+                  </>
+                )}
+              </div>
+              <h3 className="font-display text-base font-semibold leading-snug text-slate-900 dark:text-white line-clamp-2">
                 {displayTitle}
               </h3>
-              <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400 truncate">
-                {opportunity.institution}
-                {opportunity.location ? ` · ${opportunity.location}` : ''}
-                {deadlineText} · {compactDate}
-              </p>
-            </button>
-          </div>
+              {summarySnippet && (
+                <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
+                  {summarySnippet}
+                </p>
+              )}
+            </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
             {hasOfficialImage && (
-              <button
-                type="button"
-                onClick={() => onSelect(opportunity)}
-                aria-label={`Abrir ${displayTitle}`}
-                className="w-20 h-20 shrink-0 overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
-              >
+              <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
                 <img
                   src={safeOfficialImageUrl!}
                   alt={displayTitle}
@@ -497,90 +510,16 @@ const OpportunityCardInner: React.FC<OpportunityCardProps> = ({
                   onError={() => setImgFailed(true)}
                   className="h-full w-full object-cover"
                 />
-              </button>
+              </div>
             )}
-            <div ref={menuRef} className="relative flex items-center">
-              <button
-                type="button"
-                aria-label="Partilhar"
-                onClick={handleShare}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                {shareCopied ? (
-                  <Check className="h-4 w-4 text-emerald-600" />
-                ) : (
-                  <Share2 className="h-4 w-4" />
-                )}
-              </button>
-              <button
-                type="button"
-                aria-label="Mais opções"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenuOpen((v) => !v);
-                }}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <MoreVertical className="h-4 w-4" />
-              </button>
-              {menuOpen && (
-                <div
-                  role="menu"
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 top-9 z-40 w-64 rounded-2xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 p-2 shadow-2xl text-xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onSelect(opportunity);
-                    }}
-                    className="w-full min-h-[36px] flex items-center gap-2 rounded-xl px-3 py-1.5 text-left font-medium hover:bg-[#F8FAFC] dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Eye className="h-4 w-4 text-[#2583C5]" />
-                    <span>Ver detalhes</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onToggleSave(opportunity.id);
-                    }}
-                    className="w-full min-h-[36px] flex items-center gap-2 rounded-xl px-3 py-1.5 text-left font-medium hover:bg-[#F8FAFC] dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current text-[#2583C5]' : ''}`} />
-                    <span>{isSaved ? 'Remover das guardadas' : 'Guardar'}</span>
-                  </button>
-                  {onTranslate && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setMenuOpen(false);
-                        await handleToggleTranslation();
-                      }}
-                      className="w-full min-h-[36px] flex items-center gap-2 rounded-xl px-3 py-1.5 text-left font-medium hover:bg-[#F8FAFC] dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Languages className="h-4 w-4 text-[#2583C5]" />
-                      <span>{showTranslated ? 'Ver original' : 'Traduzir PT'}</span>
-                    </button>
-                  )}
-                  {safeSourceUrl && (
-                    <a
-                      href={safeSourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setMenuOpen(false)}
-                      className="w-full min-h-[36px] flex items-center gap-2 rounded-xl px-3 py-1.5 text-left font-medium hover:bg-[#F8FAFC] dark:hover:bg-slate-800"
-                    >
-                      <ArrowUpRight className="h-4 w-4" />
-                      <span>Abrir fonte oficial</span>
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
         </div>
+
+        {translateError && (
+          <p className="mt-1.5 text-[11px] text-red-600 dark:text-red-400">{translateError}</p>
+        )}
+
+        {renderFooterRow()}
       </article>
     );
   }
@@ -629,18 +568,16 @@ const OpportunityCardInner: React.FC<OpportunityCardProps> = ({
           </div>
         </div>
       ) : (
-        <div className="p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-3.5">
+        <div className="py-3.5 px-2.5 sm:p-4">
+          <div className="flex items-start justify-between gap-3">
             <button
               type="button"
               onClick={() => onSelect(opportunity)}
               className="flex-1 min-w-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] rounded-lg"
             >
-              {!hasOfficialImage && (
-                <p className="mb-1 text-[11px] font-medium text-[#0066FF] dark:text-[#38BDF8] truncate">
-                  {opportunity.category} · {opportunity.scope}
-                </p>
-              )}
+              <p className="mb-1 text-[11px] font-medium text-[#0066FF] dark:text-[#38BDF8] truncate">
+                {opportunity.category} · {opportunity.scope}
+              </p>
               <h3 className="font-display text-[15px] sm:text-base font-semibold leading-[1.38] text-slate-900 dark:text-white line-clamp-3">
                 {displayTitle}
               </h3>
@@ -651,15 +588,15 @@ const OpportunityCardInner: React.FC<OpportunityCardProps> = ({
                 type="button"
                 onClick={() => onSelect(opportunity)}
                 aria-label={`Abrir ${displayTitle}`}
-                className="w-24 h-24 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
+                className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF]"
               >
                 <img
                   src={safeOfficialImageUrl!}
                   alt={displayTitle}
                   loading={imgLoading}
                   decoding="async"
-                  width={96}
-                  height={96}
+                  width={112}
+                  height={112}
                   referrerPolicy="no-referrer"
                   onError={() => setImgFailed(true)}
                   className="h-full w-full object-cover"

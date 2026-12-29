@@ -225,3 +225,28 @@ export function cleanOpportunityText(raw: string | null | undefined): string {
 
   return text;
 }
+
+/**
+ * Builds the canonical River Radar link for sharing opportunities/news externally.
+ * External shares must always direct recipients to River Radar first (never the raw source URL).
+ */
+export function buildRiverRadarShareUrl(
+  opportunityId: number | null | undefined,
+  options?: { itemType?: 'opportunity' | 'important_info' | string | null; liveSessionId?: number | null },
+): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://river-radar.onrender.com';
+
+  if (options?.liveSessionId && Number.isInteger(options.liveSessionId) && options.liveSessionId > 0) {
+    return `${origin}/?view=hub&liveSessionId=${options.liveSessionId}`;
+  }
+
+  if (opportunityId && Number.isInteger(opportunityId) && opportunityId > 0) {
+    const viewParam = options?.itemType === 'important_info' ? 'view=important-info&' : '';
+    return `${origin}/?${viewParam}opportunityId=${opportunityId}`;
+  }
+
+  return origin;
+}

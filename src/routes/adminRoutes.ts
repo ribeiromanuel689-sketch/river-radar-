@@ -21,6 +21,7 @@ import {
   deleteOpportunityAdmin,
   expireOutdatedOpportunities,
   getAdminOverview,
+  getAdminUserDetails,
   listAuditLogsAdmin,
   listOpportunityReportsAdmin,
   listOpportunities,
@@ -391,6 +392,34 @@ export function createAdminRouter() {
       res.json({ users: rows });
     } catch {
       res.status(500).json({ error: 'Erro ao listar utilizadores.' });
+    }
+  });
+
+  router.get('/users/:id/details', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params['id']);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Identificador de utilizador inválido.' });
+        return;
+      }
+
+      const details = await getAdminUserDetails(id);
+      if (!details) {
+        res.status(404).json({ error: 'Utilizador não encontrado.' });
+        return;
+      }
+
+      await recordSecurityAuditLog(
+        { uid: req.user!.uid, email: req.user!.email ?? '' },
+        'ADMIN_VIEW_USER_DETAILS',
+        'user',
+        String(id),
+        `Consultou ficha detalhada e interações de ${details.user.email}`,
+      );
+
+      res.json(details);
+    } catch {
+      res.status(500).json({ error: 'Erro ao carregar detalhes do utilizador.' });
     }
   });
 
