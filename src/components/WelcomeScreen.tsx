@@ -32,17 +32,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onGoToLogin,
 }) => {
   return (
-    <div className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#F8FAFC] dark:bg-[#0B1120] text-[#172B40] dark:text-slate-100">
-      {/* Background photograph cleanly visible behind a subtle, balanced scrim */}
+    <div className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#08192E] text-white">
+      {/* Crisp, full-color background photograph with measured directional navy scrim (no box, no haze) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         <img
           src={WELCOME_BG_IMAGE}
           alt=""
           referrerPolicy="no-referrer"
-          className="h-full w-full object-cover object-[center_18%] sm:object-[64%_20%] opacity-62 dark:opacity-45"
+          className="h-full w-full object-cover object-[center_18%] sm:object-[64%_20%]"
         />
-        <div className="absolute inset-0 bg-gradient-to-br from-[#F8FAFC]/68 via-[#FFFFFF]/42 to-[#E8F1FA]/55 dark:from-[#0B1120]/76 dark:via-[#0B1120]/52 dark:to-[#0B1524]/70" />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#FFFFFF]/65 via-transparent to-[#F8FAFC]/88 dark:from-[#0B1120]/65 dark:via-transparent dark:to-[#0B1120]/90" />
+        {/* Desktop left-to-right gradient keeps students bright and crisp on the right */}
+        <div className="hidden sm:block absolute inset-0 bg-gradient-to-r from-[#08192E]/90 via-[#0B2340]/60 to-[#08192E]/16" />
+        {/* Mobile bottom-to-top gradient keeps students clearly visible above the headline */}
+        <div className="sm:hidden absolute inset-0 bg-gradient-to-t from-[#08192E]/94 via-[#0B2340]/64 to-[#08192E]/22" />
+        {/* Soft top/bottom edge vignette to anchor header/footer and blend photo corners cleanly */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#08192E]/48 via-transparent to-[#08192E]/88" />
       </div>
 
       {/* Institutional Header */}
@@ -51,41 +55,37 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <PWAInstallButton />
       </header>
 
-      {/* Refined translucent content panel floating cleanly over the visible photograph */}
-      <main className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8 py-10 sm:py-12 flex items-center flex-1">
-        <div className="w-full max-w-xl rounded-3xl border border-white/75 dark:border-slate-700/60 bg-white/82 dark:bg-[#0F172A]/82 backdrop-blur-md p-6 sm:p-9 shadow-xl shadow-slate-900/8 dark:shadow-black/30 text-left space-y-5">
-          <p className="text-xs font-semibold tracking-wider text-[#123D65] dark:text-sky-300">
+      {/* Free, unboxed editorial welcome typography floating directly over the background photograph */}
+      <main className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8 pt-24 sm:pt-12 pb-8 flex flex-col justify-end sm:justify-center flex-1">
+        <div className="max-w-xl text-left space-y-4">
+          <p className="text-xs font-semibold tracking-wider text-sky-300">
             Angola · África · Internacional
           </p>
 
-          <h1 className="font-display text-[1.9rem] sm:text-[2.65rem] font-bold tracking-[-0.025em] text-[#0F243B] dark:text-white leading-[1.1] [text-wrap:balance]">
+          <h1 className="font-display text-[2rem] sm:text-5xl lg:text-[3.25rem] font-bold tracking-[-0.025em] text-white leading-[1.08] [text-wrap:balance]">
             Informação que antecipa oportunidades.
           </h1>
 
-          <p className="text-sm sm:text-base text-[#334155] dark:text-slate-300 leading-relaxed max-w-lg">
+          <p className="text-sm sm:text-base text-slate-100/90 leading-relaxed max-w-md">
             Uma plataforma académica e profissional para acompanhar oportunidades verificadas e
             novidades relevantes num só lugar, adaptadas ao teu perfil.
           </p>
 
-          {/* Subtle, slightly more informative 3-column summary separated by hairline divider */}
-          <div className="pt-4 border-t border-slate-200/80 dark:border-slate-700/70 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          {/* Subtle, unboxed 3-point summary */}
+          <div className="pt-4 mt-1 border-t border-white/20 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5 max-w-lg">
             {PLATFORM_PILLARS.map((item) => (
               <div key={item.title} className="space-y-0.5">
-                <p className="text-xs font-semibold text-[#0F243B] dark:text-slate-100">
-                  {item.title}
-                </p>
-                <p className="text-[11px] leading-snug text-[#475569] dark:text-slate-400">
-                  {item.detail}
-                </p>
+                <p className="text-xs font-semibold text-white">{item.title}</p>
+                <p className="text-[11px] leading-snug text-slate-200/80">{item.detail}</p>
               </div>
             ))}
           </div>
 
-          <div className="pt-2 flex flex-wrap items-center gap-2.5">
+          <div className="pt-3 flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={onStart}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-full bg-[#123D65] hover:bg-[#1B5F96] px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-full bg-[#2583C5] hover:bg-[#3194D9] px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors whitespace-nowrap cursor-pointer"
             >
               <span>Começar</span>
               <Send className="h-3.5 w-3.5" />
@@ -94,7 +94,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <button
               type="button"
               onClick={onGoToLogin}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-full border border-[#123D65]/35 dark:border-sky-300/40 bg-white/90 dark:bg-slate-900/80 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 px-4 py-2 text-sm font-medium text-[#123D65] dark:text-sky-100 transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-full border border-white/45 bg-white/10 hover:bg-white/20 backdrop-blur-sm px-4 py-2 text-sm font-medium text-white transition-colors whitespace-nowrap cursor-pointer"
             >
               <span>Já tenho conta · Entrar</span>
               <LogIn className="h-3.5 w-3.5" />
@@ -103,9 +103,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </div>
       </main>
 
-      <footer className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8 pb-6 pt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#475569] dark:text-slate-300">
+      <footer className="relative z-10 mx-auto w-full max-w-6xl px-5 sm:px-8 pb-6 pt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-white/75">
         <span>Acompanhar. Validar. Avançar.</span>
-        <span className="text-[#64748B] dark:text-slate-400">River Radar</span>
+        <span className="text-white/60">River Radar</span>
       </footer>
     </div>
   );
